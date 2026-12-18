@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later. Unofficial WADAMESH app emulator: not affiliated with the WADAMESH project. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WADAMESH app emulator (unofficial)</title>
+<style>
+  :root { --bg:#0d0f13; --panel:#161a20; --line:#272c35; --text:#e8ebf0; --sub:#8a919c; --acc:#3dd6c6; --bad:#ff5a5f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+  header { padding:12px 20px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .note { color:var(--sub); font-size:12px; }
+  main { display:flex; gap:20px; padding:20px; flex-wrap:wrap; align-items:flex-start; }
+  .device { background:#1d2129; border:1px solid #333a45; border-radius:22px; padding:22px 22px 30px; box-shadow:0 10px 40px #0008; }
+  #screen { display:block; width:640px; height:480px; border-radius:6px; background:#000; outline:none; cursor:pointer; }
+  #screen:focus { box-shadow:0 0 0 2px var(--acc); }
+  .keys { color:var(--sub); font-size:12px; margin-top:12px; text-align:center; }
+  .side { display:flex; flex-direction:column; gap:14px; width:360px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--sub); margin:0 0 10px; font-weight:600; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  button, select { background:#222833; color:var(--text); border:1px solid #333a45; border-radius:7px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); color:#04201d; border-color:var(--acc); font-weight:600; }
+  input[type=range] { flex:1; }
+  .val { min-width:64px; text-align:right; color:var(--acc); font-variant-numeric:tabular-nums; }
+  #log { height:170px; overflow:auto; font:12px/1.45 ui-monospace, Consolas, monospace; background:#0a0c10; border-radius:7px; padding:8px; white-space:pre-wrap; }
+  #log .err { color:var(--bad); } #log .tx { color:#e8a33d; } #log .warn { color:#e8a33d; }
+  .stat { display:grid; grid-template-columns:1fr auto; gap:2px 12px; font-size:13px; }
+  .stat span:nth-child(even) { color:var(--acc); text-align:right; font-variant-numeric:tabular-nums; }
+  .widget { background:#11151b; border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .widget .t { color:var(--sub); font-size:12px; } .widget .v { font-size:22px; font-weight:600; font-family:ui-monospace, Consolas, monospace; }
+  .widget .l { color:var(--sub); font-size:12px; } .widget .bar { height:6px; background:#272c35; border-radius:3px; margin-top:6px; overflow:hidden; }
+  .widget .bar div { height:100%; background:var(--acc); }
+</style>
+</head>
+<body>
+<header>
+  <h1>WADAMESH app emulator <span style="color:var(--sub);font-weight:400">(unofficial)</span></h1>
+  <select id="appSel"></select>
+  <button id="reload" class="primary" title="Re-read the .lua file from disk and restart the app (data kept)">Reload code</button>
+  <button id="toggleOpen">Close app</button>
+  <button id="resetData" title="Forget this app's saved store data">Reset app data</button>
+  <label title="ThinkNode M9: no touch screen. Arrows are the d-pad, Enter is OK. Restarts the app."><input type="checkbox" id="m9"> M9 (no touch)</label>
+  <label title="Firmware beta_112 and older: no app.on_tap, a touch reaches on_input only as down/up. Restarts the app."><input type="checkbox" id="oldfw"> beta_112 (no on_tap)</label>
+  <button id="clock3" title="Move the device clock on 3 hours (to see the sky change)" onclick="skipClock(3 * 3600)">Clock +3 h</button>
+  <span class="note">Mock of SDK API v1 · T-Deck 320×240 · not the real firmware · demo mesh in the Lake District, map © OpenStreetMap contributors</span>
+</header>
+<main>
+  <div>
+    <div class="device"><canvas id="screen" width="640" height="480" tabindex="0"></canvas></div>
+    <div class="keys">Click the screen, then type: letters go to the app · Enter = select · arrows = trackball · Esc = close app<br>Click = tap · hold ½ s = long-press · drag = swipe</div>
+  </div>
+  <div class="side">
+    <div class="card">
+      <h2>Mesh traffic</h2>
+      <div class="row">Packets/min <input id="rate" type="range" min="0" max="60" value="4"><span class="val" id="rateV"></span></div>
+      <div class="row">
+        <button data-pk="pkt">Packet</button><button data-pk="advert">Advert</button>
+        <button data-pk="new">New repeater</button><button data-pk="burst">Burst ×20</button>
+        <button data-pk="route">Long route</button>
+      </div>
+      <div class="row"><button id="msgCh">Channel message</button><button id="msgDm">DM</button></div>
+    </div>
+    <div class="card">
+      <h2>GPS &amp; game</h2>
+      <div class="row"><label><input id="gpsOn" type="checkbox" checked> GPS fix</label><span class="val" id="gpsV"></span></div>
+      <div class="row"><label title="Channels: Public, #test, #meshturf, Family, and the private game channel TurfCrew when ticked"><input id="chanOn" type="checkbox" checked> TurfCrew (private) added</label></div>
+      <div class="row">Walk 100 m
+        <button data-walk="0">N</button><button data-walk="180">S</button><button data-walk="90">E</button><button data-walk="270">W</button>
+        <button id="gpsPin" title="Travel to the pin the app saved, at 15 m/s with time sped up to 30x">Go to pin</button><button id="gpsHome">Home</button>
+        <button id="gpsTele" title="Jump straight to the pin: the app should catch this">Teleport (cheat)</button>
+      </div>
+      <div class="row"><button id="rival" title="A fake player pushes a zone near you on TurfCrew">Rival push</button><button id="rivalSync" title="A fake player taps Catch up: your app offers to share (press S)">Rival catch-up</button>
+        <button id="rivalMap" title="A fake player shares a few zone states">Rival map share</button>
+        <button id="rivalCheat" title="Someone types a push by hand, without the check code">Rival cheat</button></div>
+    </div>
+    <div class="card">
+      <h2>Time</h2>
+      <div class="row">Speed <input id="speed" type="range" min="0" max="5" value="0"><span class="val" id="speedV"></span></div>
+      <div class="row"><label><input id="night" type="checkbox"> Force night (02:00)</label></div>
+      <div class="row">
+        <button data-skip="600">+10 min asleep</button><button data-skip="3600">+1 h asleep</button><button data-skip="86400">+1 day asleep</button>
+      </div>
+      <div class="note" style="color:var(--sub);font-size:12px">"Asleep" = screen off / app closed: time and packets pass but no callbacks run.</div>
+    </div>
+    <div class="card">
+      <h2>Home widget</h2>
+      <div class="widget" id="widget"><div class="t">no widget published</div></div>
+    </div>
+    <div class="card">
+      <h2>Device</h2>
+      <div class="stat" id="stats"></div>
+    </div>
+    <div class="card">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { LuaFactory } from 'https://cdn.jsdelivr.net/npm/wasmoon@1.16.0/+esm';
+
+const S = 2, W = 320, H = 240, BAR = 24, BODY_H = H - BAR;
+const screen = document.getElementById('screen');
+const ctx = screen.getContext('2d');
+ctx.setTransform(S, 0, 0, S, 0, 0);
+const $ = id => document.getElementById(id);
+const FONT = 'system-ui, -apple-system, Segoe UI, sans-serif';
+const font = (size, bold) => `${bold ? 600 : 400} ${size || 14}px ${FONT}`;
+const col = c => (c === undefined || c === null) ? '#fff' : '#' + ((c >>> 0) & 0xffffff).toString(16).padStart(6, '0');
+
+// ---------- log ----------
+function log(msg, cls) {
+  const el = $('log'), d = document.createElement('div');
+  if (cls) d.className = cls;
+  const t = new Date(epoch() * 1000).toTimeString().slice(0, 8);
+  d.textContent = `${t}  ${msg}`;
+  el.appendChild(d); el.scrollTop = el.scrollHeight;
+  while (el.childNodes.length > 300) el.removeChild(el.firstChild);
+}
+
+// ---------- emulated clock ----------
+const SPEEDS = [1, 5, 30, 60, 300, 1800];
+let simMs = 0, lastReal = performance.now(), speed = 1;
+const baseEpoch = Math.floor(Date.now() / 1000);
+let epochSkip = 0;
+let travel = null;   // a GPS journey in progress: { lat, lon, mps, label } (see GPS & game)
+const epoch = () => baseEpoch + Math.floor(simMs / 1000) + epochSkip;
+window.skipClock = s => { epochSkip += s; };
+window.noTouch = false;
+
+// ---------- device stats ----------
+const stats = { rssi: -112, noise: -118, rx_air_s: 0, tx_air_s: 0, rx_pkts: 0, rx_err: 0, tx_budget_ms: 0,
+  rx_events: 0, rx_dropped: 0, tx_pkts: 0, freq: 869.618, bw: 62.5, sf: 8, duty_pct: 0 };
+// Demo mesh placed in a neutral area (the Lake District), never the user's own location
+const HOME = { lat: 54.43, lon: -3.05 };
+const near = (dlat, dlon) => ({ lat: HOME.lat + dlat, lon: HOME.lon + dlon });
+const repeaters = [
+  { name: 'Hilltop Rptr', hash: 'c5', ...near(0.11, -0.16) }, { name: 'Harbour Rptr', hash: '12', ...near(-0.12, -0.3) },
+  { name: 'Town Hall', hash: '7e', ...near(0.02, 0.12) }, { name: 'Ridge North', hash: 'a3', ...near(0.19, 0.05) },
+  { name: 'Beacon Hill', hash: '4f', ...near(-0.07, 0.24) },
+];
+window.__repeaters = repeaters;   // console access for testing (e.g. long names)
+let maxOps = 0, lastOps = {};
+
+// ---------- widgets ----------
+let widgets = [], nextId = 1;
+const byId = id => widgets.find(w => w.id === id);
+function measure(t, size, bold) { ctx.font = font(size, bold); return ctx.measureText(t).width; }
+function wrap(t, width, size) {
+  ctx.font = font(size);
+  const out = [];
+  for (const para of String(t).split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const test = line ? line + ' ' + word : word;
+      if (width && ctx.measureText(test).width > width && line) { out.push(line); line = word; } else line = test;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+function newWidget(kind, text, a, b, c, d, e, f) {
+  const w = { id: nextId++, kind, text, x: a || 0, y: b || 0 };
+  if (kind === 'label') Object.assign(w, { size: c || 14, color: d, bold: !!e });
+  if (kind === 'button') Object.assign(w, { w: c, h: d });
+  if (kind === 'panel') Object.assign(w, { w: c, h: d, fill: e, radius: f });
+  if (kind === 'list') Object.assign(w, { w: c, h: d, rows: [], sel: 0, scroll: 0 });
+  if (kind === 'chart') Object.assign(w, { x: 0, y: 0, w: W, h: 80, pts: [] });
+  if (kind === 'canvas') {
+    const cw = Math.min(c, 480), ch = Math.min(d, 480);
+    const off = document.createElement('canvas');
+    off.width = cw * S; off.height = ch * S;
+    const octx = off.getContext('2d'); octx.setTransform(S, 0, 0, S, 0, 0);
+    Object.assign(w, { w: cw, h: ch, off, octx });
+  }
+  if (kind === 'map') Object.assign(w, { w: c, h: d, lat: 0, lon: 0, zoom: 10, markers: [], lines: [] });
+  widgets.push(w);
+  return w.id;
+}
+
+// ---------- slippy-map maths (Web Mercator, 256 px tiles) ----------
+const lon2px = (lon, z) => (lon + 180) / 360 * 256 * 2 ** z;
+const lat2px = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 256 * 2 ** z; };
+const px2lon = (x, z) => x / (256 * 2 ** z) * 360 - 180;
+const px2lat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / (256 * 2 ** z); return 180 / Math.PI * Math.atan(Math.sinh(n)); };
+function mapProj(w, lat, lon) { return { x: lon2px(lon, w.zoom) - lon2px(w.lon, w.zoom) + w.w / 2, y: lat2px(lat, w.zoom) - lat2px(w.lat, w.zoom) + w.h / 2 }; }
+const tileCache = new Map();
+function tile(z, x, y) {
+  const k = `${z}/${x}/${y}`;
+  if (!tileCache.has(k)) { const img = new Image(); img.crossOrigin = 'anonymous'; img.src = `https://tile.openstreetmap.org/${k}.png`; tileCache.set(k, img); }   // CORS: screens can be saved as images
+  return tileCache.get(k);
+}
+function visibleTiles(w) {
+  const cx = lon2px(w.lon, w.zoom), cy = lat2px(w.lat, w.zoom), n = 2 ** w.zoom, out = [];
+  for (let tx = Math.floor((cx - w.w / 2) / 256); tx <= Math.floor((cx + w.w / 2) / 256); tx++)
+    for (let ty = Math.floor((cy - w.h / 2) / 256); ty <= Math.floor((cy + w.h / 2) / 256); ty++)
+      if (ty >= 0 && ty < n) out.push({ tx, ty, img: tile(w.zoom, ((tx % n) + n) % n, ty), sx: tx * 256 - cx + w.w / 2, sy: ty * 256 - cy + w.h / 2 });
+  return out;
+}
+
+function widgetOp(id, op, a, b, c, d, e, f) {
+  const w = byId(id); if (!w) return null;
+  if (w.kind === 'map') switch (op) {
+    case 'center': if (a !== undefined) { w.lat = a; w.lon = b; } if (c !== undefined) w.zoom = Math.max(1, Math.min(19, c | 0)); return null;
+    case 'getzoom': return w.zoom;
+    case 'marker': { const p = mapProj(w, a, b); if (p.x < 0 || p.y < 0 || p.x > w.w || p.y > w.h) return 0;
+      w.markers.push({ lat: a, lon: b, color: c, size: d || 4 }); return 1; }
+    case 'mline': w.lines.push({ a, b, c, d, color: e, width: f || 1 }); return null;
+    case 'mclear': w.markers = []; w.lines = []; return null;
+    case 'proj': { const p = mapProj(w, a, b); return `${p.x.toFixed(1)},${p.y.toFixed(1)}`; }
+    case 'unproj': { const x = lon2px(w.lon, w.zoom) + a - w.w / 2, y = lat2px(w.lat, w.zoom) + b - w.h / 2;
+      return `${px2lat(y, w.zoom).toFixed(6)},${px2lon(x, w.zoom).toFixed(6)}`; }
+    case 'tiles': return visibleTiles(w).filter(t => t.img.complete && t.img.naturalWidth).length;
+    case 'remove': widgets = widgets.filter(x => x !== w); return null;
+  }
+  switch (op) {
+    case 'set': if (w.kind === 'list') { if (w.rows[a - 1]) w.rows[a - 1].text = b; } else w.text = a; break;
+    case 'color': if (w.kind === 'list') { if (w.rows[a - 1]) w.rows[a - 1].color = b; } else if (w.kind === 'panel') w.fill = a; else w.color = a; break;
+    case 'pos': w.x = a; w.y = b; break;
+    case 'bg': w.bg = a; w.border = b; break;
+    case 'width': w.width = a; w.align = b; break;
+    case 'size': w.w = a; if (b !== undefined && b !== null) w.h = b; break;
+    case 'press': w.pressable = true; break;
+    case 'remove': widgets = widgets.filter(x => x !== w); break;
+    case 'add': w.rows.push({ text: a }); return w.rows.length;
+    case 'select': w.sel = a; break;
+    case 'selected': return w.sel;
+    case 'count': return w.rows.length;
+    case 'clear': w.rows = []; w.sel = 0; break;
+    case 'push': w.pts.push(a); if (w.pts.length > 120) w.pts.shift(); break;
+    case 'clearpts': w.pts = []; break;
+    case 'range': w.min = a; w.max = b; break;
+  }
+  return null;
+}
+
+function rrect(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r || 0) : g.rect(x, y, w, h); }
+
+function canvasOp(id, op, a, b, c, d, e, f, g) {
+  const args = [a, b, c, d, e, f, g];
+  const textArg = op === 'text' ? 2 : -1;
+  for (let i = 0; i < args.length; i++)
+    if (i !== textArg && typeof args[i] === 'number' && !Number.isInteger(args[i]))
+      return `canvas:${op} argument #${i + 1} is ${args[i]}: pass whole pixels (math.floor)`;
+  const w = byId(id); if (!w) return;
+  const o = w.octx;
+  switch (op) {
+    case 'fill': o.fillStyle = col(a); o.fillRect(0, 0, w.w, w.h); break;
+    case 'rect':
+      if (f === false) { o.strokeStyle = col(e); o.lineWidth = 1; rrect(o, a + .5, b + .5, c - 1, d - 1, g); o.stroke(); }
+      else { o.fillStyle = col(e); rrect(o, a, b, c, d, g); o.fill(); }
+      break;
+    case 'line': o.strokeStyle = col(e); o.lineWidth = f || 1; o.lineCap = 'round'; o.beginPath(); o.moveTo(a, b); o.lineTo(c, d); o.stroke(); break;
+    case 'circle': o.fillStyle = col(d); o.beginPath(); o.arc(a, b, Math.max(0, c), 0, Math.PI * 2); o.fill(); break;
+    case 'text': o.fillStyle = col(d); o.font = font(e); o.textBaseline = 'top'; o.fillText(String(c), a, b); break;
+    case 'pos': w.x = a; w.y = b; break;
+  }
+}
+
+// ---------- composite ----------
+let toasts = [], appOpen = false, crashed = false;
+function drawScreen() {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  // status bar
+  ctx.fillStyle = '#0c0e12'; ctx.fillRect(0, 0, W, BAR);
+  ctx.fillStyle = '#8a919c'; ctx.font = font(12); ctx.textBaseline = 'middle';
+  const d = new Date(epoch() * 1000);
+  const hh = $('night').checked ? '02' : String(d.getHours()).padStart(2, '0');
+  ctx.fillText(`${hh}:${String(d.getMinutes()).padStart(2, '0')}`, 8, BAR / 2);
+  ctx.fillText(currentApp || '', 60, BAR / 2);
+  ctx.fillText('71%', W - 34, BAR / 2);
+
+  ctx.save(); ctx.translate(0, BAR);
+  ctx.beginPath(); ctx.rect(0, 0, W, BODY_H); ctx.clip();
+  if (!appOpen) {
+    ctx.fillStyle = '#8a919c'; ctx.font = font(14); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    ctx.fillText(crashed ? 'App closed after an error (see log)' : 'App closed. Click "Open app".', W / 2, BODY_H / 2);
+    ctx.textAlign = 'left';
+  }
+  for (const w of widgets) drawWidget(w);
+  if (window.noTouch && appOpen && !L('__has_input')()) {      // M9 mode: the firmware's focus cursor
+    const t = focusTargets(), f = t[focusI % (t.length || 1)];
+    if (f) { ctx.strokeStyle = '#42F5A7'; ctx.lineWidth = 2; rrect(ctx, f.x + 1, f.y + 1, f.ww - 2, f.hh - 2, 6); ctx.stroke(); }
+  }
+  ctx.restore();
+
+  // toasts
+  toasts = toasts.filter(t => performance.now() < t.until);
+  toasts.slice(-2).forEach((t, i) => {
+    ctx.font = font(12); const tw = Math.min(W - 20, ctx.measureText(t.msg).width + 20);
+    const y = H - 30 - i * 26;
+    ctx.fillStyle = '#2a2f38ee'; rrect(ctx, (W - tw) / 2, y, tw, 22, 11); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    ctx.fillText(t.msg, W / 2, y + 11, W - 30); ctx.textAlign = 'left';
+  });
+}
+
+function drawWidget(w) {
+  ctx.textBaseline = 'top';
+  switch (w.kind) {
+    case 'map': {
+      ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip();
+      ctx.fillStyle = '#1a1d24'; ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.filter = 'invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9)';   // night mode, as the device follows it
+      for (const t of visibleTiles(w)) if (t.img.complete && t.img.naturalWidth) ctx.drawImage(t.img, w.x + t.sx, w.y + t.sy, 256, 256);
+      ctx.filter = 'none';
+      for (const l of w.lines) {
+        const p = mapProj(w, l.a, l.b), q = mapProj(w, l.c, l.d);
+        ctx.strokeStyle = col(l.color); ctx.lineWidth = l.width; ctx.beginPath();
+        ctx.moveTo(w.x + p.x, w.y + p.y); ctx.lineTo(w.x + q.x, w.y + q.y); ctx.stroke();
+      }
+      for (const m of w.markers) {
+        const p = mapProj(w, m.lat, m.lon);
+        // size = diameter in px, plain filled dot (the Meshling is built from these)
+        ctx.fillStyle = col(m.color); ctx.beginPath(); ctx.arc(w.x + p.x, w.y + p.y, Math.max(0.75, m.size / 2), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.font = font(9); ctx.fillStyle = '#ffffffaa'; ctx.textBaseline = 'bottom';
+      ctx.fillText('© OpenStreetMap contributors', w.x + w.w - 128, w.y + w.h - 2);
+      ctx.restore(); break;
+    }
+    case 'canvas': ctx.drawImage(w.off, w.x, w.y, w.w, w.h); break;
+    case 'panel': ctx.fillStyle = col(w.fill); rrect(ctx, w.x, w.y, w.w, w.h, w.radius); ctx.fill();
+      ctx.strokeStyle = '#2a2f38'; ctx.stroke(); break;
+    case 'label': {
+      ctx.fillStyle = col(w.color ?? 0xf2f4f7); ctx.font = font(w.size, w.bold);
+      const lines = w.width ? wrap(w.text, w.width, w.size) : [w.text];
+      lines.forEach((ln, i) => {
+        let x = w.x;
+        if (w.width && w.align === 'center') x += (w.width - ctx.measureText(ln).width) / 2;
+        if (w.width && w.align === 'right') x += w.width - ctx.measureText(ln).width;
+        ctx.fillText(ln, x, w.y + i * (w.size + 4));
+      });
+      break;
+    }
+    case 'button':
+      ctx.fillStyle = col(w.bg ?? 0x222833); rrect(ctx, w.x, w.y, w.w, w.h, 6); ctx.fill();
+      ctx.strokeStyle = col(w.border ?? 0x3a414d); ctx.stroke();
+      ctx.fillStyle = col(w.color ?? 0xf2f4f7); ctx.font = font(14); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(w.text, w.x + w.w / 2, w.y + w.h / 2); ctx.textAlign = 'left'; break;
+    case 'list': {
+      ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip();
+      w.rows.forEach((r, i) => {
+        const y = w.y + i * 26 - w.scroll;
+        if (i + 1 === w.sel) { ctx.fillStyle = '#1f3b39'; ctx.fillRect(w.x, y, w.w, 26); }
+        ctx.fillStyle = col(r.color ?? 0xf2f4f7); ctx.font = font(14); ctx.textBaseline = 'middle';
+        ctx.fillText(r.text, w.x + 8, y + 13, w.w - 16);
+        ctx.fillStyle = '#1c2028'; ctx.fillRect(w.x, y + 25, w.w, 1);
+      });
+      ctx.restore(); break;
+    }
+    case 'chart': {
+      if (w.pts.length < 2) break;
+      const lo = w.min ?? Math.min(...w.pts), hi = w.max ?? Math.max(...w.pts), span = (hi - lo) || 1;
+      ctx.strokeStyle = '#3dd6c6'; ctx.lineWidth = 2; ctx.beginPath();
+      w.pts.forEach((v, i) => { const x = w.x + i * w.w / (w.pts.length - 1), y = w.y + w.h - (v - lo) / span * w.h; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.stroke(); break;
+    }
+  }
+}
+
+// ---------- Lua engine ----------
+const factory = new LuaFactory('https://cdn.jsdelivr.net/npm/wasmoon@1.16.0/dist/glue.wasm');
+const lua = await factory.createEngine();
+const G0 = lua.global;
+// wasmoon chokes on a null return; hand Lua undefined (nil) instead
+const G = { set: (k, fn) => G0.set(k, (...a) => { const r = fn(...a); return r === null ? undefined : r; }), get: k => G0.get(k) };
+let currentApp = null;
+const storeKey = (app, k) => `wada:${app}:${k}`;
+
+G.set('JS_new', (kind, text, a, b, c, d, e, f) => newWidget(kind, text, a, b, c, d, e, f));
+// window.__mapOps counts map calls by kind (marker, line, clear, center...), to compare app versions
+window.__mapOps = {};
+G.set('JS_w', (id, op, ...r) => { window.__mapOps[op] = (window.__mapOps[op] || 0) + 1; return widgetOp(id, op, ...r); });
+// window.__cvOps counts canvas draw calls by kind, to compare how heavy a frame is
+window.__cvOps = {};
+G.set('JS_cv', (id, op, a, b, c, d, e, f, g) => { window.__cvOps[op] = (window.__cvOps[op] || 0) + 1; return canvasOp(id, op, a, b, c, d, e, f, g); });
+G.set('JS_clear', () => { widgets = []; focusI = 0; });
+G.set('JS_notouch', () => !!window.noTouch);
+G.set('JS_oldfw', () => !!window.oldFw);
+G.set('JS_textw', (t, size) => Math.round(measure(t, size)));
+G.set('JS_textlines', (t, width, size) => wrap(t, width, size).length);
+G.set('JS_input', (title, initial, max) => { const r = prompt(title, initial); return r === null ? null : r.slice(0, max); });
+G.set('JS_confirm', msg => { const ok = confirm(`Permission request\n\n${msg}\n\nAllow?`); log(`permission "${msg}": ${ok ? 'allowed' : 'denied'}`); return ok; });
+G.set('JS_toast', m => { toasts.push({ msg: m, until: performance.now() + 2200 }); log('toast: ' + m); });
+G.set('JS_log', m => log(m, String(m).startsWith('WARN') ? 'warn' : ''));
+G.set('JS_error', (where, msg) => { log(`ERROR in ${where}: ${msg}`, 'err'); crashed = true; toasts.push({ msg: 'App error: closed', until: performance.now() + 3000 }); closeApp(true); });
+G.set('JS_ops', (name, n) => { lastOps[name] = n; if (n > maxOps) maxOps = n; });
+G.set('JS_millis', () => Math.floor(simMs));
+G.set('JS_epoch', () => epoch());
+G.set('JS_dt', () => { const d = new Date(epoch() * 1000); const h = $('night').checked ? 2 : d.getHours();
+  return `${d.getFullYear()} ${d.getMonth() + 1} ${d.getDate()} ${h} ${d.getMinutes()} ${d.getSeconds()} ${d.getDay()}`; });
+G.set('JS_sget', (app, k) => localStorage.getItem(storeKey(app, k)));
+G.set('JS_sset', (app, k, v) => localStorage.setItem(storeKey(app, k), v));
+G.set('JS_sdel', (app, k) => localStorage.removeItem(storeKey(app, k)));
+G.set('JS_fget', (app, n) => localStorage.getItem(storeKey(app, 'file:' + n)));
+G.set('JS_fset', (app, n, v) => v == null ? localStorage.removeItem(storeKey(app, 'file:' + n)) : localStorage.setItem(storeKey(app, 'file:' + n), v));
+G.set('JS_stat', k => stats[k]);
+G.set('JS_contact_count', () => repeaters.length);
+const e6 = v => Math.round(v * 1e6);
+G.set('JS_contact', i => { const r = repeaters[i]; return `${r.name}|${r.hash}c0ffee|2|60|${e6(r.lat)}|${e6(r.lon)}`; });
+G.set('JS_self', () => `${e6(HOME.lat)},${e6(HOME.lon)}`);
+G.set('JS_tx', (kind, target, text) => {
+  stats.tx_pkts++; log(`TX ${kind} → ${target}${text ? ': ' + text : ''}`, 'tx');
+  // Mesh Turf catch-up: a fake nearby player answers a sync with a few zone updates
+  if (target === GAME && /^\[MT1\] sync /.test(text)) setTimeout(() => $('rivalMap').click(), 3000 + Math.random() * 3000);
+});
+G.set('JS_widget', (title, value, line, bar, spark) => {
+  $('widget').innerHTML = '';
+  if (!title && !value) { $('widget').innerHTML = '<div class="t">cleared</div>'; return; }
+  const add = (cls, t) => { const d = document.createElement('div'); d.className = cls; d.textContent = t; $('widget').appendChild(d); };
+  add('t', title || currentApp); add('v', value); add('l', line);
+  const pts = (spark || '').split(',').filter(Boolean).map(Number);
+  if (bar >= 0) { const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = `<div style="width:${Math.round(bar * 100)}%"></div>`; $('widget').appendChild(b); }
+  else if (pts.length >= 2) {   // "a curve fitted to their own range"
+    const lo = Math.min(...pts), hi = Math.max(...pts), span = (hi - lo) || 1;
+    const xy = pts.map((v, i) => `${(i / (pts.length - 1) * 300).toFixed(1)},${(26 - (v - lo) / span * 22).toFixed(1)}`).join(' ');
+    const d = document.createElement('div');
+    d.innerHTML = `<svg viewBox="0 0 300 30" width="100%" height="30" preserveAspectRatio="none"><polyline points="${xy}" fill="none" stroke="#3dd6c6" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+    $('widget').appendChild(d);
+  }
+});
+
+await lua.doString(await (await fetch('wada_shim.lua', { cache: 'no-store' })).text());
+// same quirk going into Lua: pass undefined (nil), never null; and never let a throw kill the loop
+const L = name => (...a) => {
+  try { return G.get(name)(...a.map(v => v === null ? undefined : v)); }
+  catch (e) { log(`host error in ${name}: ${e.message}`, 'err'); console.error(e); }
+};
+
+// ---------- app lifecycle ----------
+async function openApp() {
+  widgets = []; crashed = false;
+  const src = await (await fetch(`../apps/${currentApp}.lua`, { cache: 'no-store' })).text();
+  if (!L('__load')(currentApp, src)) { appOpen = false; updateOpenBtn(); return; }
+  appOpen = true; updateOpenBtn();
+  L('__open')(W, BODY_H);
+  log(`opened ${currentApp}.lua`);
+}
+function closeApp(fromError) {
+  if (appOpen && !fromError) L('__close')();
+  appOpen = false; widgets = []; updateOpenBtn();
+  if (!fromError) log(`closed ${currentApp}`);
+}
+function updateOpenBtn() { $('toggleOpen').textContent = appOpen ? 'Close app' : 'Open app'; }
+
+$('toggleOpen').onclick = () => appOpen ? closeApp() : openApp();
+$('reload').onclick = async () => { closeApp(); await openApp(); screen.focus(); };
+$('resetData').onclick = async () => {
+  if (!confirm(`Forget all saved data for "${currentApp}"?`)) return;
+  closeApp();
+  Object.keys(localStorage).filter(k => k.startsWith(`wada:${currentApp}:`)).forEach(k => localStorage.removeItem(k));
+  log(`reset data for ${currentApp}`); await openApp();
+};
+
+// discover apps from the folder listing
+const listing = await (await fetch('../apps/', { cache: 'no-store' })).text();
+const apps = [...listing.matchAll(/href="([\w-]+)\.lua"/g)].map(m => m[1]);
+for (const a of apps) { const o = document.createElement('option'); o.value = o.textContent = a; $('appSel').appendChild(o); }
+currentApp = new URLSearchParams(location.search).get('app') || (apps.includes('hello_caps') ? 'hello_caps' : apps[0]);
+$('appSel').value = currentApp;
+$('appSel').onchange = async e => { closeApp(); currentApp = e.target.value; await openApp(); screen.focus(); };
+
+// ---------- traffic ----------
+const hex = n => Array.from({ length: n }, () => '0123456789abcdef'[Math.random() * 16 | 0]).join('');
+const pick = a => a[Math.random() * a.length | 0];
+function packet(kind, deliver = true) {
+  stats.rx_pkts++; stats.rx_events++;
+  if (Math.random() < 0.03) stats.rx_err++;
+  const hops = Math.random() < 0.15 ? 0 : 1 + (Math.random() * 4 | 0);
+  const rssi = -80 - (Math.random() * 40 | 0), snr = Math.round((Math.random() * 20 - 12) * 4) / 4;
+  stats.rssi = rssi; stats.rx_air_s += 0.3;
+  if (!deliver || !appOpen) return;
+  // a flood's path: distinct repeaters, first one first; last_hop is the one our radio heard
+  const pool = [...repeaters].sort(() => Math.random() - 0.5);
+  const path = pool.slice(0, Math.min(hops, pool.length)).map(r => r.hash);
+  const hop = path.length ? path[path.length - 1] : null;
+  L('__packet')(rssi, snr, path.length, hop, kind === 'advert' ? hex(8) : null, path.length ? 1 : 2, path.join(','));
+}
+document.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => {
+  const k = b.dataset.pk;
+  if (k === 'new') {
+    const r = { name: `Rptr ${repeaters.length + 1}`, hash: hex(2), ...near((Math.random() - .5) * .4, (Math.random() - .5) * .6) }; repeaters.push(r);
+    log(`new repeater ${r.hash} joins the mesh`);
+    stats.rx_pkts++; if (appOpen) L('__packet')(-105, -2, 1, r.hash, hex(8), 1, r.hash);
+  } else if (k === 'burst') { for (let i = 0; i < 20; i++) packet(Math.random() < .2 ? 'advert' : 'pkt'); }
+  else if (k === 'route') {           // one flood through up to 5 repeaters, to watch the whole hop chain
+    stats.rx_pkts++;
+    const path = [...repeaters].sort(() => Math.random() - 0.5).slice(0, 5).map(r => r.hash);
+    log('flood via ' + path.join(' > ') + ' > me');
+    if (appOpen) L('__packet')(-108, -4, path.length, path[path.length - 1], null, 1, path.join(','));
+  }
+  else packet(k);
+  screen.focus();
+});
+$('msgCh').onclick = () => { const t = prompt('Channel message text', 'hello mesh'); if (t !== null && appOpen) L('__message')('channel', 'Public', 'Friend', t); };
+$('msgDm').onclick = () => { const t = prompt('DM text', 'hi there'); if (t !== null && appOpen) L('__message')('dm', '', 'Friend', t); };
+
+// ---------- GPS & game (Mesh Turf test helpers) ----------
+const gps = { lat: HOME.lat, lon: HOME.lon };
+function showGps() { $('gpsV').textContent = $('gpsOn').checked ? `${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}  ${maiden(gps.lat, gps.lon)}` : 'no fix'; }
+G.set('JS_gps', () => $('gpsOn').checked ? `${e6(gps.lat)},${e6(gps.lon)},9` : '');
+const GAME = 'TurfCrew';                        // Mesh Turf's private game channel
+G.set('JS_channels', () => 'Public,#test,#meshturf,Family' + ($('chanOn').checked ? ',' + GAME : ''));
+$('gpsOn').onchange = showGps;
+// moving: a journey in simulated time, so the app sees believable speeds between fixes
+const metres = (a, b) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * Math.cos(a.lat * Math.PI / 180));
+function stepTravel(sec) {
+  const d = metres(gps, travel), step = travel.mps * sec;
+  if (d <= step) { gps.lat = travel.lat; gps.lon = travel.lon; log(`arrived: ${travel.label}`); travel = null; }
+  else { const f = step / d; gps.lat += (travel.lat - gps.lat) * f; gps.lon += (travel.lon - gps.lon) * f; }
+  showGps();
+}
+function goTo(lat, lon, mps, label) { travel = { lat, lon, mps, label }; log(`travelling: ${label} (${Math.round(metres(gps, travel))} m)`); screen.focus(); }
+document.querySelectorAll('[data-walk]').forEach(b => b.onclick = () => {
+  const br = +b.dataset.walk * Math.PI / 180, d = 100;
+  goTo(gps.lat + d * Math.cos(br) / 111320, gps.lon + d * Math.sin(br) / (111320 * Math.cos(gps.lat * Math.PI / 180)), 1.5, 'walk 100 m');
+});
+$('gpsHome').onclick = () => goTo(HOME.lat, HOME.lon, 15, 'home');
+function pinPos() {
+  const v = String(localStorage.getItem(storeKey(currentApp, 'pin')) || '');
+  const m = v.match(/(-?\d+),(-?\d+)/);
+  if (!m) { log('no pin saved by this app (store key "pin")', 'warn'); return null; }
+  return { lat: +m[1] / 1e6 + (Math.random() - .5) * 0.0001, lon: +m[2] / 1e6 + (Math.random() - .5) * 0.00015 };
+}
+$('gpsPin').onclick = () => { const p = pinPos(); if (p) goTo(p.lat, p.lon, 15, 'the pin'); };
+$('gpsTele').onclick = () => {
+  const p = pinPos(); if (!p) return;
+  travel = null; gps.lat = p.lat; gps.lon = p.lon; log('GPS teleported to the pin (cheat)', 'warn'); showGps(); screen.focus();
+};
+function maiden(lat, lon) {    // 8 characters, as Mesh Turf 0.7 (whole zone steps, like the app)
+  const X = Math.floor((lon + 180) * 120), Y = Math.floor((lat + 90) * 240);
+  const A = c => String.fromCharCode(65 + c), a = c => String.fromCharCode(97 + c);
+  return A(Math.floor(X / 2400)) + A(Math.floor(Y / 2400)) + Math.floor((X % 2400) / 240) + Math.floor((Y % 2400) / 240)
+       + a(Math.floor((X % 240) / 10)) + a(Math.floor((Y % 240) / 10)) + (X % 10) + (Y % 10);
+}
+const MT_EPOCH = 1704067200;  // 2024-01-01, Mesh Turf's time base (minutes, base 36)
+const mtNow = () => Math.floor((epoch() - MT_EPOCH) / 60).toString(36);
+// fake players: a fixed id each (as from their radio's key), like real ones
+const RIVALS = [['Kestrel', 'RED', 'c0a1'], ['Otter', 'BLUE', 'a3f2'], ['Fellrunner', 'RED', '7e19'], ['Heron', 'BLUE', 'b85e']];
+// Mesh Turf's 4-hex check code (the same small sums as sig() in meshturf.lua)
+function mtSig(body) {
+  const s = 'MeshTurf/1' + body; let h1 = 7, h2 = 11;
+  for (const ch of new TextEncoder().encode(s)) { h1 = (h1 * 131 + ch) % 65521; h2 = (h2 * 137 + ch + h1) % 65519; }
+  return ((h1 ^ h2) & 0xFFFF).toString(16).padStart(4, '0');
+}
+function nearZone() {     // a zone next to yours (a rival's pushes must be reachable from their last one)
+  return maiden(gps.lat + (Math.random() - .5) * 6 / 240, gps.lon + (Math.random() - .5) * 6 / 120);   // within ~3 zones
+}
+function rivalSay(name, t) { log(`${name} on ${GAME}: ${t}`); if (appOpen) L('__message')('channel', GAME, name, t); screen.focus(); }
+$('rival').onclick = () => {
+  const [name, team, pid] = RIVALS[Math.random() * RIVALS.length | 0];
+  const z = nearZone(), s = 1, flip = Math.random() < .4;      // one push captures
+  const body = `[MT1] ${team} ${flip ? 'flipped' : 'pushed'} ${z} to ${team[0]}${s} (${pid} ${mtNow()}`;
+  rivalSay(name, `${body} ${mtSig(body)})`);
+};
+$('rivalCheat').onclick = () => rivalSay('Sneaky', `[MT1] BLUE flipped ${maiden(gps.lat, gps.lon)} to B5 (${hex(4)} ${mtNow()} ${hex(4)})`);
+$('rivalMap').onclick = () => {
+  const [name] = RIVALS[Math.random() * RIVALS.length | 0];
+  const parts = [];
+  for (let i = 0; i < 4; i++) { const tm = Math.random() < .5 ? 'R' : 'B'; parts.push(`${nearZone()} ${tm}1 ${mtNow()}`); }
+  const body = `[MT1] map ${parts.join(' ')}`;
+  rivalSay(name, `${body} ~${mtSig(body)}`);
+};
+// a rival taps Catch up for your square, knowing nothing there: your app offers to share (S)
+$('rivalSync').onclick = () => {
+  const [name] = RIVALS[Math.random() * RIVALS.length | 0];
+  const body = `[MT1] sync ${maiden(gps.lat, gps.lon).slice(0, 6)} ${'0'.repeat(30)}`;
+  rivalSay(name, `${body} ~${mtSig(body)}`);
+};
+showGps();
+
+// time skips: screen asleep / app closed
+document.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => {
+  const sec = +b.dataset.skip, n = Math.round(+$('rate').value * sec / 60);
+  simMs += sec * 1000;
+  for (let i = 0; i < n; i++) packet('pkt', false);
+  log(`slept ${sec >= 3600 ? sec / 3600 + ' h' : sec / 60 + ' min'}: ${n} packets heard, no callbacks`);
+});
+
+// ---------- input ----------
+// M9 mode: what the d-pad can focus when the app has no on_input (buttons, pressable labels, list rows)
+let focusI = 0;
+function focusTargets() {
+  const t = [];
+  for (const w of widgets) {
+    if (w.kind === 'button' || (w.kind === 'label' && w.pressable))
+      t.push({ w, x: w.x, y: w.y, ww: w.w || measure(w.text, w.size), hh: w.h || w.size + 4 });
+    else if (w.kind === 'list') w.rows.forEach((r, i) => t.push({ w, row: i + 1, x: w.x, y: w.y + i * 26 - w.scroll, ww: w.w, hh: 26 }));
+  }
+  return t.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+}
+function m9Key(e) {
+  const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  if (L('__has_input')()) {                                   // the app takes the keys itself
+    if (arrows[e.key]) L('__input')('key', arrows[e.key]);
+    else if (e.key === 'Enter') { L('__input')('down', W / 2 | 0, BODY_H / 2 | 0); L('__input')('up', W / 2 | 0, BODY_H / 2 | 0); }
+    else if (e.key.length === 1) L('__input')('key', e.key);
+    return;
+  }
+  const t = focusTargets(); if (!t.length) return;
+  focusI = focusI % t.length;
+  if (arrows[e.key]) {
+    focusI = (focusI + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1) + t.length) % t.length;
+    const f = t[focusI];
+    if (f.row) { const l = f.w, top = (f.row - 1) * 26;                     // keep the row in view
+      if (top < l.scroll) l.scroll = top; else if (top + 26 > l.scroll + l.h) l.scroll = top + 26 - l.h; }
+  } else if (e.key === 'Enter') {
+    const f = t[focusI];
+    if (f.row) L('__list')(f.w.id, f.row); else L('__press')(f.w.id);
+  }
+}
+function pagePos(e) { const r = screen.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height - BAR }; }
+let down = null;
+screen.addEventListener('pointerdown', e => {
+  screen.focus(); if (!appOpen) return;
+  if (window.noTouch) { toasts.push({ msg: 'M9 mode: no touch. Arrows = d-pad, Enter = OK', until: performance.now() + 1500 }); return; }
+  const p = pagePos(e);
+  down = { ...p, t: performance.now(), long: false };
+  down.timer = setTimeout(() => { if (down) { down.long = true; L('__input')('long', p.x | 0, p.y | 0); } }, 500);
+  L('__input')('down', p.x | 0, p.y | 0);
+});
+screen.addEventListener('pointerup', e => {
+  if (!down || !appOpen || window.noTouch) return;
+  clearTimeout(down.timer);
+  const p = pagePos(e), dx = p.x - down.x, dy = p.y - down.y, moved = Math.hypot(dx, dy);
+  if (moved > 30) L('__input')('swipe', Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+  L('__input')('up', p.x | 0, p.y | 0);
+  if (moved < 6 && !down.long) {
+    // buttons and list rows take the tap themselves
+    const hit = [...widgets].reverse().find(w => (w.kind === 'button' || w.kind === 'list' || (w.kind === 'label' && w.pressable)) &&
+      p.x >= w.x && p.x <= w.x + (w.w || measure(w.text, w.size)) && p.y >= w.y && p.y <= w.y + (w.h || w.size + 4));
+    if (hit?.kind === 'list') { const row = Math.floor((p.y - hit.y + hit.scroll) / 26) + 1; if (row <= hit.rows.length) { hit.sel = row; L('__list')(hit.id, row); } }
+    else if (hit) L('__press')(hit.id);
+    else L('__input')('tap', p.x | 0, p.y | 0);
+  }
+  down = null;
+});
+screen.addEventListener('wheel', e => { const p = pagePos(e); const l = widgets.find(w => w.kind === 'list' && p.y >= w.y && p.y <= w.y + w.h);
+  if (l) { l.scroll = Math.max(0, Math.min(l.rows.length * 26 - l.h, l.scroll + e.deltaY / 2)); e.preventDefault(); } }, { passive: false });
+screen.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  if (e.key === 'Escape') { closeApp(); e.preventDefault(); return; }
+  if (!appOpen) return;
+  if (window.noTouch && (arrows[e.key] || e.key === 'Enter' || e.key.length === 1)) { m9Key(e); e.preventDefault(); return; }
+  if (arrows[e.key]) L('__input')('swipe', arrows[e.key]);
+  else if (e.key === 'Enter') L('__input')('key', 'enter');
+  else if (e.key === 'Backspace') L('__input')('key', 'backspace');
+  else if (e.key === ' ') toasts.push({ msg: '(Space locks the screen on a T-Deck)', until: performance.now() + 1500 });
+  else if (e.key.length === 1) L('__input')('key', e.key);
+  else return;
+  e.preventDefault();
+});
+
+// ---------- controls ----------
+const rateV = () => $('rateV').textContent = $('rate').value + '/min';
+const speedV = () => { speed = SPEEDS[+$('speed').value]; $('speedV').textContent = speed + '×'; };
+$('rate').oninput = rateV; $('speed').oninput = speedV; rateV(); speedV();
+$('m9').onchange = () => { window.noTouch = $('m9').checked; focusI = 0; $('reload').click(); screen.focus(); };
+$('oldfw').onchange = () => { window.oldFw = $('oldfw').checked; $('reload').click(); screen.focus(); };
+
+// ---------- main loop ----------
+let pktAcc = 0;
+function loop(now) {
+  const dt = Math.min(250, now - lastReal); lastReal = now;
+  const sp = travel ? Math.max(speed, 30) : speed;   // journeys run at 30x or more
+  simMs += dt * sp;
+  if (travel) stepTravel(dt * sp / 1000);
+  pktAcc += (+$('rate').value) * (dt * speed / 60000) * (0.4 + Math.random() * 1.2);
+  let n = 0;
+  while (pktAcc >= 1 && n < 30) { pktAcc -= 1; n++; packet(Math.random() < 0.15 ? 'advert' : 'pkt'); }
+  if (appOpen) L('__frame')();
+  drawScreen();
+  $('stats').innerHTML = [
+    ['rx packets', stats.rx_pkts], ['rx errors', stats.rx_err], ['tx packets', stats.tx_pkts],
+    ['repeaters', repeaters.length], ['sim time', new Date(epoch() * 1000).toLocaleString()],
+    ['last on_tick ops', lastOps.on_tick ?? '–'], ['max ops (limit 100k)', maxOps],
+  ].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('');
+  requestAnimationFrame(loop);
+}
+await openApp();
+requestAnimationFrame(loop);
+screen.focus();
+</script>
+</body>
+</html>

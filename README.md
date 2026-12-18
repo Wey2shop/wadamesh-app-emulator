@@ -1,0 +1,69 @@
+# WADAMESH app emulator (unofficial)
+
+A browser emulator for [WADAMESH](https://github.com/ALLFATHER-BV/wadamesh) Lua apps. Write an app, press **Reload code**, and see it run on a mock 320×240 T-Deck screen, with no device to flash or copy files to.
+
+> **Unofficial.** This isn't part of the WADAMESH project and isn't endorsed by it. It's a hand-written mock of the app SDK (API v1), built while making a handful of apps. It's not the real firmware: always try your app on a device before you share it.
+
+![The emulator running Maidenhead Map](docs/screenshot.png)
+
+## Quick start
+
+You need Python 3 (for its built-in web server) and a modern browser.
+
+```sh
+git clone https://github.com/Wey2shop/wadamesh-app-emulator.git
+cd wadamesh-app-emulator
+python -m http.server 8777 --bind 127.0.0.1
+```
+
+Then open <http://127.0.0.1:8777/emulator/>. Pick an app from the list at the top, or go straight to one with `?app=<id>`, for example <http://127.0.0.1:8777/emulator/?app=mhmap>.
+
+To try your own app, drop `<id>.lua` into `apps/`, reload the page, and pick it. After editing the file, press **Reload code**: the app restarts and its saved data is kept.
+
+The server is bound to `127.0.0.1`, so only your own computer can reach it.
+
+## What it emulates
+
+- **Screen and input:** the 320×216 app body under a 24 px status bar, drawn at 2× size. Click to tap, hold ½ s to long-press, drag to swipe. Arrow keys work as the trackball, Enter as select, and letters go to the app as keys. Esc closes the app.
+- **SDK calls:** `wada.ui` (label, button, panel, canvas, list, chart, input, text measuring), `wada.sys` (caps, board, clock and date, GPS, toast, random), `wada.timer`, `wada.store`, `wada.fs`, `wada.mesh` (stats, self, contacts, channels, packet log, send with permission prompts and rate limits), `wada.map` (OpenStreetMap tiles, markers, lines, to_screen and to_latlon), `wada.widget`, `wada.geo`.
+- **Callbacks:** `on_open`, `on_tick`, timers, `on_input`, `on_tap`, `on_packet`, `on_message` and `on_close`. Each runs in a sandbox with the device's **100,000-instruction budget** (500,000 for loading and `on_open`); going over it closes the app with an error, as on a device.
+- **Device-like limits:** canvas calls must get whole numbers, store lines must be under 192 bytes, files are capped at 32 KB with about one write per second, the widget's text lengths are limited, and the app gets 8 timers at most.
+- **Board modes** (checkboxes in the header):
+  - **M9 (no touch):** a ThinkNode M9. Arrows act as the d-pad and Enter as OK, and lists and buttons get the firmware's focus cursor while the app has no `on_input`.
+  - **beta_112 (no on_tap):** firmware before beta_113, where a touch reaches the app only as `on_input` down and up.
+- **A fake mesh:** a demo network of 5 repeaters, a packet-rate slider, adverts, bursts, long routes, and channel messages and DMs you type in.
+- **GPS:** a GPS fix that can be switched off, walking 100 m in each direction, and travel at believable speeds.
+- **Time:** speed it up, skip ahead with the app asleep (packets still arrive, but no callbacks run), or force night.
+- **A side panel** showing the home-screen widget, device stats, the busiest callback's instruction count, and a log of every send, permission prompt, toast and error.
+- **Mesh Turf helpers:** the "GPS & game" card has fake rival players, map shares, catch-up requests and cheats, for testing the Mesh Turf game.
+
+The demo mesh is placed in the Lake District, an arbitrary neutral spot.
+
+## Limits
+
+- It's a mock. Fonts, colours, list styling and timing differ from a device, and the `sys.caps()` capabilities are fixed apart from the two board modes.
+- There's no audio, images, I2C, sensors, HTTP or discovery results. Calls to those return nothing or "unsupported".
+- `wada.store` and `wada.fs` data live in the browser's localStorage. **Reset app data** clears the current app's.
+- Map tiles come live from OpenStreetMap's public tile server, so please keep use light (see its [tile usage policy](https://operations.osmfoundation.org/policies/tiles/)). Map data © OpenStreetMap contributors.
+- The Lua engine is [wasmoon](https://github.com/ceifa/wasmoon) (Lua 5.4 in WebAssembly, MIT licence), loaded from the jsDelivr CDN, so the page needs internet the first time.
+
+## Example apps in `apps/`
+
+| App | What it shows |
+|---|---|
+| `hello_caps` | The smallest example: board capabilities and live radio stats |
+| `calendar` | Canvas drawing, lists, notes kept with `wada.fs`, the widget |
+| `period` | A month page built on Calendar, with a widget countdown and a settings menu |
+| `mhmap` | `wada.map` with a grid overlay, tap-to-look, and zoom and pan modes for the M9 |
+| `meshturf` | Channel messaging on a private channel, signed messages, anti-cheat, catch-up |
+| `meshpet` | Reading received packets, an animated canvas, careful store writes |
+
+The same five apps are submitted to the WADAMESH Store. The `.json` beside each `.lua` is its Store manifest.
+
+## Provided as is
+
+There's no ongoing maintenance planned for this emulator or the example apps. You're welcome to fork it, fix it, extend it, break it or translate it. Pull requests are welcome, but they may not get a quick answer.
+
+## Licence
+
+GPL-3.0-or-later, the same as WADAMESH. See [LICENSE](LICENSE).
