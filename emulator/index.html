@@ -33,6 +33,19 @@
   .widget .t { color:var(--sub); font-size:12px; } .widget .v { font-size:22px; font-weight:600; font-family:ui-monospace, Consolas, monospace; }
   .widget .l { color:var(--sub); font-size:12px; } .widget .bar { height:6px; background:#272c35; border-radius:3px; margin-top:6px; overflow:hidden; }
   .widget .bar div { height:100%; background:var(--acc); }
+  input[type=text], input[type=number], input:not([type]) { background:#0a0c10; color:var(--text); border:1px solid #333a45; border-radius:7px; padding:6px 8px; font:inherit; font-size:13px; min-width:0; }
+  input:focus { outline:none; border-color:var(--acc); }
+  .val.over { color:var(--bad); }
+  /* ThinkNode M9 buttons, shown in M9 mode */
+  .m9pad { display:none; margin-top:16px; justify-content:center; align-items:center; gap:34px; user-select:none; }
+  body.m9 .m9pad { display:flex; }
+  .dpad { display:grid; grid-template-columns:repeat(3, 46px); grid-template-rows:repeat(3, 46px); gap:4px; }
+  .dpad button, .m9side button { width:46px; height:46px; border-radius:50%; padding:0; font-size:16px; background:#2a303b; border:1px solid #3d4552; box-shadow:0 3px 0 #0007; }
+  .dpad button.ok { background:#323a46; font-size:12px; font-weight:600; }
+  .dpad button:active, .dpad button.lit, .m9side button:active, .m9side button.lit { transform:translateY(2px); box-shadow:0 1px 0 #0007; border-color:var(--acc); color:var(--acc); }
+  .m9side { display:flex; flex-direction:column; gap:10px; align-items:center; }
+  .m9side button { width:auto; min-width:64px; height:32px; border-radius:16px; font-size:12px; padding:0 12px; }
+  .m9side .cap { color:var(--sub); font-size:11px; text-align:center; max-width:120px; }
 </style>
 </head>
 <body>
@@ -49,8 +62,21 @@
 </header>
 <main>
   <div>
-    <div class="device"><canvas id="screen" width="640" height="480" tabindex="0"></canvas></div>
-    <div class="keys">Click the screen, then type: letters go to the app · Enter = select · arrows = trackball · Esc = close app<br>Click = tap · hold ½ s = long-press · drag = swipe</div>
+    <div class="device"><canvas id="screen" width="640" height="480" tabindex="0"></canvas>
+      <div class="m9pad" title="ThinkNode M9 buttons. Hold an arrow to repeat. Your keyboard works too: arrows, Enter = OK, Esc = Back.">
+        <div class="m9side">
+          <button data-m9="back" title="Back: a firmware key, it closes the app (apps never get it)">Back</button>
+          <button data-m9="map" title="MAP (the triangle): a firmware key, it closes the app (apps never get it)">▲ MAP</button>
+          <div class="cap">Back and MAP close the app, as on the device</div>
+        </div>
+        <div class="dpad">
+          <span></span><button data-m9="up" title="Up">▲</button><span></span>
+          <button data-m9="left" title="Left">◀</button><button data-m9="ok" class="ok" title="OK (Enter)">OK</button><button data-m9="right" title="Right">▶</button>
+          <span></span><button data-m9="down" title="Down">▼</button><span></span>
+        </div>
+      </div>
+    </div>
+    <div class="keys" id="keysHelp">Click the screen, then type: letters go to the app · Enter = select · arrows = trackball · Esc = close app<br>Click = tap · hold ½ s = long-press · drag = swipe</div>
   </div>
   <div class="side">
     <div class="card">
@@ -64,6 +90,28 @@
       <div class="row"><button id="msgCh">Channel message</button><button id="msgDm">DM</button></div>
     </div>
     <div class="card">
+      <h2>Custom message</h2>
+      <div class="row">
+        <select id="cmKind" title="A channel post or a direct message"><option value="channel">Channel</option><option value="dm">DM</option></select>
+        <input id="cmChan" list="cmChans" value="Public" style="width:96px" title="The channel it arrives on: pick one or type any name">
+        <datalist id="cmChans"></datalist>
+        from <input id="cmFrom" value="Friend" maxlength="31" style="width:82px" title="The sender's node name (ev.sender)">
+      </div>
+      <div class="row">
+        path <input id="cmPath" value="c5" style="width:110px" title="Repeater hashes, first one first, comma separated (ev.path). Empty: heard direct. A DM with an empty path arrives with no hops or path at all, as on a device.">
+        <label title="What the firmware does with a long channel post: the whole 'Sender: text' line is capped at 160 characters"><input type="checkbox" id="cmCap" checked> cut at 160 like the radio</label>
+      </div>
+      <div class="row"><input id="cmText" list="cmHist" placeholder="Message text: Enter sends it to the app" style="flex:1"><datalist id="cmHist"></datalist><span class="val" id="cmLen"></span></div>
+      <div class="row">
+        <button id="cmSend" class="primary">Deliver to app</button><button id="cmAgain" title="The last custom message again, word for word (a repeat or echo)">Again</button>
+      </div>
+      <div class="row" style="color:var(--sub);font-size:12px">App permissions (on a device these are never asked: Settings › App permissions):</div>
+      <div class="row">
+        <label><input type="checkbox" id="permCh" checked> Read channel messages</label>
+        <label><input type="checkbox" id="permDm" checked> Read private messages</label>
+      </div>
+    </div>
+    <div class="card">
       <h2>GPS &amp; game</h2>
       <div class="row"><label><input id="gpsOn" type="checkbox" checked> GPS fix</label><span class="val" id="gpsV"></span></div>
       <div class="row"><label title="Channels: Public, #test, #meshturf, Family, and the private game channel TurfCrew when ticked"><input id="chanOn" type="checkbox" checked> TurfCrew (private) added</label></div>
@@ -75,6 +123,10 @@
       <div class="row"><button id="rival" title="A fake player pushes a zone near you on TurfCrew">Rival push</button><button id="rivalSync" title="A fake player taps Catch up: your app offers to share (press S)">Rival catch-up</button>
         <button id="rivalMap" title="A fake player shares a few zone states">Rival map share</button>
         <button id="rivalCheat" title="Someone types a push by hand, without the check code">Rival cheat</button></div>
+      <div class="row"><button id="famEvent" title="Shared Calendar: a family member sends an event on the private Family channel">Family sends event</button>
+        <button id="famRepeat" title="Shared Calendar: the last family event heard again (a repeat): it must not be asked twice">Repeat it</button>
+        <button id="famPublic" title="Shared Calendar: an event posted on Public: it must be ignored">Event on Public</button>
+        <button id="famWeekly" title="Shared Calendar: a family member sends a repeating event (weekly, 8 times)">Family sends weekly</button></div>
     </div>
     <div class="card">
       <h2>Time</h2>
@@ -109,7 +161,9 @@ const ctx = screen.getContext('2d');
 ctx.setTransform(S, 0, 0, S, 0, 0);
 const $ = id => document.getElementById(id);
 const FONT = 'system-ui, -apple-system, Segoe UI, sans-serif';
-const font = (size, bold) => `${bold ? 600 : 400} ${size || 14}px ${FONT}`;
+// the firmware has three app font sizes: up to 12 -> 12, up to 14 -> 14, under 20 -> 16 (luaHostFontForSize)
+const fwSize = s => { s = s || 14; return s <= 12 ? 12 : s <= 14 ? 14 : s < 20 ? 16 : s; };
+const font = (size, bold) => `${bold ? 600 : 400} ${fwSize(size)}px ${FONT}`;
 const col = c => (c === undefined || c === null) ? '#fff' : '#' + ((c >>> 0) & 0xffffff).toString(16).padStart(6, '0');
 
 // ---------- log ----------
@@ -500,12 +554,64 @@ document.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => {
 $('msgCh').onclick = () => { const t = prompt('Channel message text', 'hello mesh'); if (t !== null && appOpen) L('__message')('channel', 'Public', 'Friend', t); };
 $('msgDm').onclick = () => { const t = prompt('DM text', 'hi there'); if (t !== null && appOpen) L('__message')('dm', '', 'Friend', t); };
 
+// ---------- custom message: any text, channel, sender and path, as the app's on_message sees it ----------
+// Read permissions: the firmware never prompts for these; they are switches in Settings > App permissions
+G.set('JS_readperm', kind => kind === 'channel' ? $('permCh').checked : $('permDm').checked);
+const CM_MAX = 160;                       // MeshCore's channel line, "Sender: text", is cut at 160 characters
+const cmRoom = () => CM_MAX - $('cmFrom').value.length - 2;
+function cmLen() {
+  const n = $('cmText').value.length, ch = $('cmKind').value === 'channel';
+  $('cmLen').textContent = ch ? `${n}/${cmRoom()}` : `${n}`;
+  $('cmLen').classList.toggle('over', ch && n > cmRoom());
+  $('cmLen').title = ch ? `On air the line is "${$('cmFrom').value}: text", at most ${CM_MAX} characters` : '';
+}
+function cmChannels() {
+  $('cmChans').innerHTML = '';
+  for (const c of chanList().split(',')) { const o = document.createElement('option'); o.value = c; $('cmChans').appendChild(o); }
+}
+const cmHistKey = 'wada-emu:cm-history';
+function cmHistory(add) {
+  let h = []; try { h = JSON.parse(localStorage.getItem(cmHistKey)) || []; } catch {}
+  if (add) { h = [add, ...h.filter(x => x !== add)].slice(0, 12); localStorage.setItem(cmHistKey, JSON.stringify(h)); }
+  $('cmHist').innerHTML = '';
+  for (const t of h) { const o = document.createElement('option'); o.value = t; $('cmHist').appendChild(o); }
+}
+let cmLast = null;
+function cmDeliver(m) {
+  const where = m.kind === 'channel' ? `on ${m.chan}` : 'by DM';
+  if (!appOpen) { log(`custom message not delivered: the app is closed (a device drops it too)`, 'warn'); return; }
+  log(`${m.from} ${where}${m.path ? ' via ' + m.path : ''}: ${m.text}`);
+  const hops = (m.kind === 'dm' && !m.path) ? -1 : m.path.split(',').filter(Boolean).length;
+  L('__message')(m.kind, m.kind === 'channel' ? m.chan : '', m.from, m.text, hops, m.path);
+  screen.focus();
+}
+$('cmSend').onclick = () => {
+  let text = $('cmText').value;
+  if (!text) { $('cmText').focus(); return; }
+  const kind = $('cmKind').value;
+  if (kind === 'channel' && $('cmCap').checked && text.length > cmRoom()) {
+    log(`cut to ${cmRoom()} characters, as the radio would (${text.length} typed)`, 'warn');
+    text = text.slice(0, cmRoom());
+  }
+  cmHistory($('cmText').value);
+  cmLast = { kind, chan: $('cmChan').value.trim() || 'Public', from: $('cmFrom').value.trim() || 'Friend',
+             path: $('cmPath').value.replace(/\s+/g, '').toLowerCase(), text };
+  cmDeliver(cmLast);
+};
+$('cmAgain').onclick = () => cmLast ? cmDeliver(cmLast) : log('no custom message sent yet', 'warn');
+$('cmText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('cmSend').click(); } });
+for (const id of ['cmText', 'cmFrom', 'cmKind']) $(id).addEventListener('input', cmLen);
+$('cmKind').onchange = () => { $('cmChan').disabled = $('cmKind').value === 'dm'; cmLen(); };
+$('cmChan').addEventListener('focus', cmChannels);
+cmHistory(); cmLen();
+
 // ---------- GPS & game (Mesh Turf test helpers) ----------
 const gps = { lat: HOME.lat, lon: HOME.lon };
 function showGps() { $('gpsV').textContent = $('gpsOn').checked ? `${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}  ${maiden(gps.lat, gps.lon)}` : 'no fix'; }
 G.set('JS_gps', () => $('gpsOn').checked ? `${e6(gps.lat)},${e6(gps.lon)},9` : '');
 const GAME = 'TurfCrew';                        // Mesh Turf's private game channel
-G.set('JS_channels', () => 'Public,#test,#meshturf,Family' + ($('chanOn').checked ? ',' + GAME : ''));
+function chanList() { return 'Public,#test,#meshturf,Family' + ($('chanOn').checked ? ',' + GAME : ''); }
+G.set('JS_channels', chanList);
 $('gpsOn').onchange = showGps;
 // moving: a journey in simulated time, so the app sees believable speeds between fixes
 const metres = (a, b) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * Math.cos(a.lat * Math.PI / 180));
@@ -566,6 +672,27 @@ $('rivalMap').onclick = () => {
   const body = `[MT1] map ${parts.join(' ')}`;
   rivalSay(name, `${body} ~${mtSig(body)}`);
 };
+// Shared Calendar: a family member sends one event on the private Family channel
+function scSig(body) {
+  let h1 = 7, h2 = 11;
+  for (const ch of new TextEncoder().encode(body)) { h1 = (h1 * 131 + ch) % 65521; h2 = (h2 * 137 + ch + h1) % 65519; }
+  return ((h1 ^ h2) & 0xFFFF).toString(16).padStart(4, '0');
+}
+const FAM = [['Dad', 'Football training 10am, boots in the car'], ['Gran', 'Sunday lunch at mine, 1pm'], ['Sam', 'School play rehearsal till 5'],
+             ['Dad', 'Bins out tonight'], ['Gran', 'Dentist 3:15, can someone drive me?'], ['Sam', 'Sleepover at Alex\'s']];
+let famLast = null;
+function famSay(ch, name, t) { log(`${name} on ${ch}: ${t}`); if (appOpen) L('__message')('channel', ch, name, t); screen.focus(); }
+function famLine(rule = '') {
+  const [name, text] = FAM[Math.random() * FAM.length | 0];
+  const d = new Date(); d.setDate(d.getDate() + 1 + (Math.random() * 12 | 0));
+  const k = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const body = `[SC1] ${k}${rule} ${hex(6)} ${text}`;
+  return [name, `${body} ~${scSig(body)}`];
+}
+$('famEvent').onclick = () => { famLast = famLine(); famSay('Family', ...famLast); };
+$('famRepeat').onclick = () => { if (famLast) famSay('Family', famLast[0], famLast[1]); };
+$('famWeekly').onclick = () => { famLast = famLine('+W8'); famSay('Family', ...famLast); };
+$('famPublic').onclick = () => { const [n, t] = famLine(); famSay('Public', n, t); };
 // a rival taps Catch up for your square, knowing nothing there: your app offers to share (S)
 $('rivalSync').onclick = () => {
   const [name] = RIVALS[Math.random() * RIVALS.length | 0];
@@ -597,8 +724,9 @@ function focusTargets() {
 function m9Key(e) {
   const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
   if (L('__has_input')()) {                                   // the app takes the keys itself
-    if (arrows[e.key]) L('__input')('key', arrows[e.key]);
-    else if (e.key === 'Enter') { L('__input')('down', W / 2 | 0, BODY_H / 2 | 0); L('__input')('up', W / 2 | 0, BODY_H / 2 | 0); }
+    // as the M9 firmware does: arrows steer (a swipe), OK is a tap in the middle (down, up) and then key "enter"
+    if (arrows[e.key]) L('__input')('swipe', arrows[e.key]);
+    else if (e.key === 'Enter') { L('__input')('down', W / 2 | 0, BODY_H / 2 | 0); L('__input')('up', W / 2 | 0, BODY_H / 2 | 0); L('__input')('key', 'enter'); }
     else if (e.key.length === 1) L('__input')('key', e.key);
     return;
   }
@@ -614,6 +742,28 @@ function m9Key(e) {
     if (f.row) L('__list')(f.w.id, f.row); else L('__press')(f.w.id);
   }
 }
+// the on-screen M9 buttons: arrows repeat while held, Back and MAP close the app (firmware keys apps never get)
+const M9KEY = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', ok: 'Enter' };
+function m9Button(name) {
+  if (name === 'back' || name === 'map') {
+    if (appOpen) { log(`M9 ${name === 'map' ? 'MAP' : 'Back'} key: the firmware closes the app`); closeApp(); }
+    return;
+  }
+  if (appOpen) m9Key({ key: M9KEY[name] });
+}
+function m9Flash(name) {
+  const b = document.querySelector(`[data-m9="${name}"]`); if (!b) return;
+  b.classList.add('lit'); clearTimeout(b.litT); b.litT = setTimeout(() => b.classList.remove('lit'), 120);
+}
+document.querySelectorAll('[data-m9]').forEach(b => {
+  let rep = null;
+  const stop = () => { clearTimeout(rep); clearInterval(rep); rep = null; };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); const name = b.dataset.m9; m9Button(name);
+    if (M9KEY[name] && name !== 'ok') rep = setTimeout(() => { rep = setInterval(() => m9Button(name), 120); }, 400);
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { stop(); screen.focus(); });
+});
 function pagePos(e) { const r = screen.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height - BAR }; }
 let down = null;
 screen.addEventListener('pointerdown', e => {
@@ -645,9 +795,11 @@ screen.addEventListener('wheel', e => { const p = pagePos(e); const l = widgets.
 screen.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
-  if (e.key === 'Escape') { closeApp(); e.preventDefault(); return; }
+  if (e.key === 'Escape') { if (window.noTouch) m9Flash('back'); closeApp(); e.preventDefault(); return; }
   if (!appOpen) return;
-  if (window.noTouch && (arrows[e.key] || e.key === 'Enter' || e.key.length === 1)) { m9Key(e); e.preventDefault(); return; }
+  if (window.noTouch && (arrows[e.key] || e.key === 'Enter' || e.key.length === 1)) {
+    m9Flash(arrows[e.key] || (e.key === 'Enter' ? 'ok' : '')); m9Key(e); e.preventDefault(); return;
+  }
   if (arrows[e.key]) L('__input')('swipe', arrows[e.key]);
   else if (e.key === 'Enter') L('__input')('key', 'enter');
   else if (e.key === 'Backspace') L('__input')('key', 'backspace');
@@ -661,7 +813,10 @@ screen.addEventListener('keydown', e => {
 const rateV = () => $('rateV').textContent = $('rate').value + '/min';
 const speedV = () => { speed = SPEEDS[+$('speed').value]; $('speedV').textContent = speed + '×'; };
 $('rate').oninput = rateV; $('speed').oninput = speedV; rateV(); speedV();
-$('m9').onchange = () => { window.noTouch = $('m9').checked; focusI = 0; $('reload').click(); screen.focus(); };
+const KEYS_TDECK = $('keysHelp').innerHTML;
+const KEYS_M9 = 'M9 mode: no touch. Use the buttons above, or click the screen: arrows = d-pad, Enter = OK, Esc = Back<br>Letters go to the app as keys (the M9 keyboard)';
+function m9Mode() { document.body.classList.toggle('m9', window.noTouch); $('keysHelp').innerHTML = window.noTouch ? KEYS_M9 : KEYS_TDECK; }
+$('m9').onchange = () => { window.noTouch = $('m9').checked; focusI = 0; m9Mode(); $('reload').click(); screen.focus(); };
 $('oldfw').onchange = () => { window.oldFw = $('oldfw').checked; $('reload').click(); screen.focus(); };
 
 // ---------- main loop ----------
@@ -683,6 +838,7 @@ function loop(now) {
   ].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('');
   requestAnimationFrame(loop);
 }
+cmChannels();
 await openApp();
 requestAnimationFrame(loop);
 screen.focus();

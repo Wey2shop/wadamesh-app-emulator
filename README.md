@@ -29,13 +29,22 @@ The server is bound to `127.0.0.1`, so only your own computer can reach it.
 - **Callbacks:** `on_open`, `on_tick`, timers, `on_input`, `on_tap`, `on_packet`, `on_message` and `on_close`. Each runs in a sandbox with the device's **100,000-instruction budget** (500,000 for loading and `on_open`); going over it closes the app with an error, as on a device.
 - **Device-like limits:** canvas calls must get whole numbers, store lines must be under 192 bytes, files are capped at 32 KB with about one write per second, the widget's text lengths are limited, and the app gets 8 timers at most.
 - **Board modes** (checkboxes in the header):
-  - **M9 (no touch):** a ThinkNode M9. Arrows act as the d-pad and Enter as OK, and lists and buttons get the firmware's focus cursor while the app has no `on_input`.
+  - **M9 (no touch):** a ThinkNode M9. On-screen M9 buttons appear under the screen: a d-pad with OK, plus Back and MAP. Arrows repeat while you hold them. Your keyboard works too: the arrow keys are the d-pad, Enter is OK and Esc is Back.
+    - **With `on_input`,** keys reach the app as the M9 firmware sends them. Each arrow arrives as a `swipe` with its `dir`. OK arrives as a `down` and `up` pair at mid-screen, then as key `enter`.
+    - **Without `on_input`,** lists and buttons get the firmware's focus cursor.
+    - **Back and MAP** are firmware keys, so they close the app, as on a device; apps never receive them.
   - **beta_112 (no on_tap):** firmware before beta_113, where a touch reaches the app only as `on_input` down and up.
-- **A fake mesh:** a demo network of 5 repeaters, a packet-rate slider, adverts, bursts, long routes, and channel messages and DMs you type in.
+- **A fake mesh:** a demo network of 5 repeaters, a packet-rate slider, adverts, bursts, long routes, and quick channel messages and DMs.
+- **Custom message:** a card for writing exactly what the app's `on_message` receives.
+  - **Fields:** channel or DM, which channel (any name), the sender's name, the repeater path and the text. Press Enter in the text box to deliver it.
+  - **Again** delivers the same line once more, to test duplicate and echo handling. Recent texts are offered in the text box.
+  - **The 160-character cap:** a counter shows how much fits. MeshCore caps a channel post's "Sender: text" line at 160 characters and silently cuts the rest. The emulator does the same to the app's own `mesh.send` and, unless you untick it, to custom messages.
+  - **Read permissions:** two switches stand for "Read channel messages" and "Read private messages". A device never asks for these; the user turns them on in Settings > App permissions. When one is off, the message is dropped and the log says so.
 - **GPS:** a GPS fix that can be switched off, walking 100 m in each direction, and travel at believable speeds.
 - **Time:** speed it up, skip ahead with the app asleep (packets still arrive, but no callbacks run), or force night.
 - **A side panel** showing the home-screen widget, device stats, the busiest callback's instruction count, and a log of every send, permission prompt, toast and error.
 - **Mesh Turf helpers:** the "GPS & game" card has fake rival players, map shares, catch-up requests and cheats, for testing the Mesh Turf game.
+- **Shared Calendar helpers:** in the same card, family members send single events and repeating events on the private Family channel, repeat the last one, or post one on Public (which must be ignored).
 
 The demo mesh is placed in the Lake District, an arbitrary neutral spot.
 
@@ -57,8 +66,9 @@ The demo mesh is placed in the Lake District, an arbitrary neutral spot.
 | `mhmap` | `wada.map` with a grid overlay, tap-to-look, and zoom and pan modes for the M9 |
 | `meshturf` | Channel messaging on a private channel, signed messages, anti-cheat, catch-up |
 | `meshpet` | Reading received packets, an animated canvas, careful store writes |
+| `sharecal` | Calendar plus single events sent over a private channel, landing in an Inbox to add or reject |
 
-The same five apps are submitted to the WADAMESH Store. The `.json` beside each `.lua` is its Store manifest.
+All the apps except `hello_caps` are submitted to the WADAMESH Store. The `.json` beside each `.lua` is its Store manifest.
 
 ## Provided as is
 

@@ -287,6 +287,9 @@ local function tx(kind, what, target, text)
     if ch_tokens <= 0 then return false, "rate limited", I((60000 - (now - ch_refill)) // 1000 + 1) end
     ch_tokens = ch_tokens - 1
     recent[key] = now
+    -- MeshCore caps the on-air line "Name: text" at 160 characters and cuts the rest silently
+    local room = 160 - #mesh.self().name - 2
+    if #text > room then JS_log("WARN cut on air: " .. #text .. " characters, only " .. room .. " fit after the node name"); text = text:sub(1, room) end
   end
   last_send_ms = now
   JS_tx(kind, tostring(target), tostring(text or ""))
@@ -418,11 +421,21 @@ function __packet(rssi, snr, hops, last_hop, pubkey, route, pathstr)
   if App and not crashed then guarded("on_packet", App.on_packet, p) end
 end
 
-function __message(kind, channel, sender, text)
+-- hops < 0: a direct message, which arrives with no hops or path (as the firmware sends it)
+-- The read permissions are never prompted on a device: they are switches in Settings > App permissions
+function __message(kind, channel, sender, text, hops, pathstr)
   if not App or crashed or not App.on_message then return end
-  local what = kind == "channel" and "Read channel messages" or "Read private messages"
-  if not permission(what) then return end
-  guarded("on_message", App.on_message, { kind = kind, channel = channel, sender = sender, text = text, hops = 1, path = { "c5" } })
+  if not JS_readperm(kind) then
+    JS_log("WARN dropped: " .. (kind == "channel" and "Read channel messages" or "Read private messages") .. " is off for " .. APP_ID)
+    return
+  end
+  local ev = { kind = kind, channel = channel or "", sender = sender, text = text }
+  if hops == nil then ev.hops, ev.path = 1, { "c5" }
+  elseif hops >= 0 then
+    ev.hops, ev.path = I(hops), {}
+    for h in tostring(pathstr or ""):gmatch("%x+") do ev.path[#ev.path + 1] = h end
+  end
+  guarded("on_message", App.on_message, ev)
 end
 
 function __input(kind, a, b)
