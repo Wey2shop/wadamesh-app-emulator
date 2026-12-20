@@ -120,7 +120,7 @@
         <button id="gpsPin" title="Travel to the pin the app saved, at 15 m/s with time sped up to 30x">Go to pin</button><button id="gpsHome">Home</button>
         <button id="gpsTele" title="Jump straight to the pin: the app should catch this">Teleport (cheat)</button>
       </div>
-      <div class="row"><button id="rival" title="A fake player pushes a zone near you on TurfCrew">Rival push</button><button id="rivalSync" title="A fake player taps Catch up: your app offers to share (press S)">Rival catch-up</button>
+      <div class="row"><button id="rival" title="A fake player pushes a zone near you on TurfCrew">Rival push</button><button id="rivalSync" title="A fake player taps Get missed zones: your app should send its zones by itself">Rival asks</button>
         <button id="rivalMap" title="A fake player shares a few zone states">Rival map share</button>
         <button id="rivalCheat" title="Someone types a push by hand, without the check code">Rival cheat</button></div>
       <div class="row"><button id="famEvent" title="Shared Calendar: a family member sends an event on the private Family channel">Family sends event</button>
@@ -461,7 +461,7 @@ G.set('JS_self', () => `${e6(HOME.lat)},${e6(HOME.lon)}`);
 G.set('JS_tx', (kind, target, text) => {
   stats.tx_pkts++; log(`TX ${kind} → ${target}${text ? ': ' + text : ''}`, 'tx');
   // Mesh Turf catch-up: a fake nearby player answers a sync with a few zone updates
-  if (target === GAME && /^\[MT1\] sync /.test(text)) setTimeout(() => $('rivalMap').click(), 3000 + Math.random() * 3000);
+  if (target === GAME && /^\[MT1\] ask /.test(text)) setTimeout(() => $('rivalMap').click(), 3000 + Math.random() * 3000);
 });
 G.set('JS_widget', (title, value, line, bar, spark) => {
   $('widget').innerHTML = '';
@@ -693,10 +693,10 @@ $('famEvent').onclick = () => { famLast = famLine(); famSay('Family', ...famLast
 $('famRepeat').onclick = () => { if (famLast) famSay('Family', famLast[0], famLast[1]); };
 $('famWeekly').onclick = () => { famLast = famLine('+W8'); famSay('Family', ...famLast); };
 $('famPublic').onclick = () => { const [n, t] = famLine(); famSay('Public', n, t); };
-// a rival taps Catch up for your square, knowing nothing there: your app offers to share (S)
+// a rival taps Get missed zones: a short signed ask; your app answers with its zones by itself
 $('rivalSync').onclick = () => {
   const [name] = RIVALS[Math.random() * RIVALS.length | 0];
-  const body = `[MT1] sync ${maiden(gps.lat, gps.lon).slice(0, 6)} ${'0'.repeat(30)}`;
+  const body = `[MT1] ask ${hex(4)}`;
   rivalSay(name, `${body} ~${mtSig(body)}`);
 };
 showGps();

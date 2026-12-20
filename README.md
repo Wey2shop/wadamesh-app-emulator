@@ -43,7 +43,7 @@ The server is bound to `127.0.0.1`, so only your own computer can reach it.
 - **GPS:** a GPS fix that can be switched off, walking 100 m in each direction, and travel at believable speeds.
 - **Time:** speed it up, skip ahead with the app asleep (packets still arrive, but no callbacks run), or force night.
 - **A side panel** showing the home-screen widget, device stats, the busiest callback's instruction count, and a log of every send, permission prompt, toast and error.
-- **Mesh Turf helpers:** the "GPS & game" card has fake rival players, map shares, catch-up requests and cheats, for testing the Mesh Turf game.
+- **Mesh Turf helpers:** the "GPS & game" card has fake rival players, map shares, "Get missed zones" asks (your app should answer with its zones by itself) and cheats, for testing the Mesh Turf game.
 - **Shared Calendar helpers:** in the same card, family members send single events and repeating events on the private Family channel, repeat the last one, or post one on Public (which must be ignored).
 
 The demo mesh is placed in the Lake District, an arbitrary neutral spot.
@@ -64,7 +64,7 @@ The demo mesh is placed in the Lake District, an arbitrary neutral spot.
 | `calendar` | Canvas drawing, lists, notes kept with `wada.fs`, the widget |
 | `period` | A month page built on Calendar, with a widget countdown and a settings menu |
 | `mhmap` | `wada.map` with a grid overlay, tap-to-look, and zoom and pan modes for the M9 |
-| `meshturf` | Channel messaging on a private channel, signed messages, anti-cheat, catch-up |
+| `meshturf` | Channel messaging on a private channel, signed messages, anti-cheat, sending zones and answering asks |
 | `meshpet` | Reading received packets, an animated canvas, careful store writes |
 | `sharecal` | Calendar plus single events sent over a private channel, landing in an Inbox to add or reject |
 
