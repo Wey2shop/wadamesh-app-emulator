@@ -114,7 +114,7 @@
     <div class="card">
       <h2>GPS &amp; game</h2>
       <div class="row"><label><input id="gpsOn" type="checkbox" checked> GPS fix</label><span class="val" id="gpsV"></span></div>
-      <div class="row"><label title="Channels: Public, #test, #meshturf, Family, and the private game channel TurfCrew when ticked"><input id="chanOn" type="checkbox" checked> TurfCrew (private) added</label></div>
+      <div class="row"><label title="Channels: Public, #test, #meshturf, #qrz, Family, and the private game channel TurfCrew when ticked"><input id="chanOn" type="checkbox" checked> TurfCrew (private) added</label></div>
       <div class="row">Walk 100 m
         <button data-walk="0">N</button><button data-walk="180">S</button><button data-walk="90">E</button><button data-walk="270">W</button>
         <button id="gpsPin" title="Travel to the pin the app saved, at 15 m/s with time sped up to 30x">Go to pin</button><button id="gpsHome">Home</button>
@@ -127,6 +127,10 @@
         <button id="famRepeat" title="Shared Calendar: the last family event heard again (a repeat): it must not be asked twice">Repeat it</button>
         <button id="famPublic" title="Shared Calendar: an event posted on Public: it must be ignored">Event on Public</button>
         <button id="famWeekly" title="Shared Calendar: a family member sends a repeating event (weekly, 8 times)">Family sends weekly</button></div>
+      <div class="row"><button id="hamCq" title="Meshlog: a made-up station calls CQ on #qrz">Station calls CQ</button>
+        <button id="hamCall" title="Meshlog: a made-up station calls you, with a code (send a CQ first, so it knows your callsign)">Station calls you</button>
+        <label title="Meshlog: the made-up stations answer your lines after a few seconds"><input type="checkbox" id="hamAuto" checked> stations answer</label></div>
+      <div class="row"><label title="Meshlog: ten made-up stations call CQ, work each other and chat; several answer your CQ, some lines get lost, and they chase you if you forget the 73"><input type="checkbox" id="hamBusy"> busy #qrz channel</label><span class="val" id="hamN"></span></div>
     </div>
     <div class="card">
       <h2>Time</h2>
@@ -155,7 +159,11 @@
 <script type="module">
 import { LuaFactory } from 'https://cdn.jsdelivr.net/npm/wasmoon@1.16.0/+esm';
 
-const S = 2, W = 320, H = 240, BAR = 24, BODY_H = H - BAR;
+const S = 2, W = 320, H = 240, BAR = 22, BODY_H = H - BAR;
+const ROW = 29;                            // a wada.ui.list row on the device: 12 px text, 6 px padding, 2 px gap
+// The firmware keeps every canvas's pixels until the app closes: ui.clear() removes the widget, not the
+// memory. On the device it runs out; here it is counted and logged, a line for every further megabyte.
+let cvHeld = 0, cvMade = 0;
 const screen = document.getElementById('screen');
 const ctx = screen.getContext('2d');
 ctx.setTransform(S, 0, 0, S, 0, 0);
@@ -231,6 +239,10 @@ function newWidget(kind, text, a, b, c, d, e, f) {
     off.width = cw * S; off.height = ch * S;
     const octx = off.getContext('2d'); octx.setTransform(S, 0, 0, S, 0, 0);
     Object.assign(w, { w: cw, h: ch, off, octx });
+    const was = cvHeld; cvHeld += cw * ch * 2; cvMade++;
+    if (Math.floor(cvHeld / 1048576) > Math.floor(was / 1048576))
+      log(`WARN canvas memory: ${(cvHeld / 1048576).toFixed(1)} MB held by ${cvMade} canvases until the app closes (reuse one; ui.clear() does not free them)`, 'warn');
+    window.__canvas = { bytes: cvHeld, made: cvMade };
   }
   if (kind === 'map') Object.assign(w, { w: c, h: d, lat: 0, lon: 0, zoom: 10, markers: [], lines: [] });
   widgets.push(w);
@@ -285,7 +297,7 @@ function widgetOp(id, op, a, b, c, d, e, f) {
     case 'select': w.sel = a; break;
     case 'selected': return w.sel;
     case 'count': return w.rows.length;
-    case 'clear': w.rows = []; w.sel = 0; break;
+    case 'clear': w.rows = []; w.sel = 0; w.scroll = 0; break;
     case 'push': w.pts.push(a); if (w.pts.length > 120) w.pts.shift(); break;
     case 'clearpts': w.pts = []; break;
     case 'range': w.min = a; w.max = b; break;
@@ -399,11 +411,11 @@ function drawWidget(w) {
     case 'list': {
       ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip();
       w.rows.forEach((r, i) => {
-        const y = w.y + i * 26 - w.scroll;
-        if (i + 1 === w.sel) { ctx.fillStyle = '#1f3b39'; ctx.fillRect(w.x, y, w.w, 26); }
+        const y = w.y + i * ROW - w.scroll;
+        if (i + 1 === w.sel) { ctx.fillStyle = '#1f3b39'; ctx.fillRect(w.x, y, w.w, ROW); }
         ctx.fillStyle = col(r.color ?? 0xf2f4f7); ctx.font = font(14); ctx.textBaseline = 'middle';
-        ctx.fillText(r.text, w.x + 8, y + 13, w.w - 16);
-        ctx.fillStyle = '#1c2028'; ctx.fillRect(w.x, y + 25, w.w, 1);
+        ctx.fillText(r.text, w.x + 8, y + 14, w.w - 16);
+        ctx.fillStyle = '#1c2028'; ctx.fillRect(w.x, y + ROW - 1, w.w, 1);
       });
       ctx.restore(); break;
     }
@@ -462,6 +474,7 @@ G.set('JS_tx', (kind, target, text) => {
   stats.tx_pkts++; log(`TX ${kind} → ${target}${text ? ': ' + text : ''}`, 'tx');
   // Mesh Turf catch-up: a fake nearby player answers a sync with a few zone updates
   if (target === GAME && /^\[MT1\] ask /.test(text)) setTimeout(() => $('rivalMap').click(), 3000 + Math.random() * 3000);
+  if (target === '#qrz') hamHear(text);
 });
 G.set('JS_widget', (title, value, line, bar, spark) => {
   $('widget').innerHTML = '';
@@ -497,7 +510,7 @@ async function openApp() {
 }
 function closeApp(fromError) {
   if (appOpen && !fromError) L('__close')();
-  appOpen = false; widgets = []; updateOpenBtn();
+  appOpen = false; widgets = []; cvHeld = cvMade = 0; updateOpenBtn();
   if (!fromError) log(`closed ${currentApp}`);
 }
 function updateOpenBtn() { $('toggleOpen').textContent = appOpen ? 'Close app' : 'Open app'; }
@@ -610,7 +623,7 @@ const gps = { lat: HOME.lat, lon: HOME.lon };
 function showGps() { $('gpsV').textContent = $('gpsOn').checked ? `${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}  ${maiden(gps.lat, gps.lon)}` : 'no fix'; }
 G.set('JS_gps', () => $('gpsOn').checked ? `${e6(gps.lat)},${e6(gps.lon)},9` : '');
 const GAME = 'TurfCrew';                        // Mesh Turf's private game channel
-function chanList() { return 'Public,#test,#meshturf,Family' + ($('chanOn').checked ? ',' + GAME : ''); }
+function chanList() { return 'Public,#test,#meshturf,#qrz,Family' + ($('chanOn').checked ? ',' + GAME : ''); }
 G.set('JS_channels', chanList);
 $('gpsOn').onchange = showGps;
 // moving: a journey in simulated time, so the app sees believable speeds between fixes
@@ -699,6 +712,74 @@ $('rivalSync').onclick = () => {
   const body = `[MT1] ask ${hex(4)}`;
   rivalSay(name, `${body} ~${mtSig(body)}`);
 };
+// Meshlog: made-up stations on #qrz (callsigns starting with Q are never issued)
+const HAMS = [['Q7OTR', 'Otter', 'IO83TT', 'c5'], ['Q4KES', 'Kestrel', 'IO94FL', 'c5,12'], ['Q2HRN', 'Heron', 'IO75UV', ''], ['Q9FEL', 'Fellrunner', 'JO02', '12,7e,c5'],
+  ['Q5AVN', 'Avon', 'IO93AE', 'c5,12,7e,a1'], ['Q3DRT', 'Pennine Dave', 'IO93BE', '7e,a1'], ['Q6EXE/P', 'Trent portable', 'IO93AE', 'a1'], ['Q8LND', 'Thames', 'IO91WM', '12,a1,c5'],
+  ['Q1TYN', 'Tyne', 'IO94EX', 'c5'], ['Q7GLA/M', 'Clyde mobile', 'IO75UU', '7e']];
+// stations give their name with the call and the confirmation; Heron doesn't, to show one without
+const hamName = h => h[0] === 'Q2HRN' ? '' : ' NAME ' + h[1];
+const hamCode = {}, hamOpen = {}; let hamYou = '', hamN = 0, hamLines = 0;
+const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random() * 32 | 0]).join('');
+const busy = () => $('hamBusy').checked;
+function hamSay(h, t) {
+  log(`${h[1]} on #qrz: ${t}`);
+  $('hamN').textContent = `${++hamLines} lines`;
+  if (appOpen) L('__message')('channel', '#qrz', h[1], t, h[3].split(',').filter(Boolean).length, h[3]);
+}
+const later = (lo, hi, f) => setTimeout(f, 1000 * (lo + Math.random() * (hi - lo)));
+const lost = (h, what) => { if (!busy() || Math.random() > .15) return false; log(`(${h[1]}: ${what} lost on the mesh)`, 'warn'); return true; };
+// a station sends you its confirmation, and chases you once if no 73 comes back
+function hamConfirm(h, line) {
+  hamOpen[h[0]] = true;
+  if (!lost(h, 'their confirmation')) hamSay(h, line);
+  if (busy()) later(80, 100, () => { if (hamOpen[h[0]] && busy()) hamSay(h, line + ' #2'); });
+}
+function hamHear(text) {
+  if (!$('hamAuto').checked) return;
+  const w = text.toUpperCase().replace(/ #\d+$/, '').replace(/ NAME .*$/, '').split(/\s+/);
+  if (w[0] === 'CQ' && w[1] === 'DE') {
+    hamYou = w[2];
+    const n = busy() ? 4 : 1, order = busy() ? [...HAMS].sort(() => Math.random() - .5) : [HAMS[hamN++ % HAMS.length]];
+    order.slice(0, n).forEach((h, i) => { hamCode[h[0]] = newCode(); later(2.5 + i * 3, 5 + i * 3, () => hamSay(h, `${hamYou} DE ${h[0]} ${h[2]} ${hamCode[h[0]]}${hamName(h)}`)); });
+    return;
+  }
+  const h = HAMS.find(x => x[0] === w[0]);
+  if (!h || w[1] !== 'DE') return;
+  hamYou = w[2];
+  if (lost(h, 'your line')) return;
+  if (w.length === 5) { hamCode[h[0]] = newCode(); later(2.5, 6, () => hamConfirm(h, `${hamYou} DE ${h[0]} ${h[2]} R ${w[4]} ${hamCode[h[0]]}${hamName(h)}`)); }
+  else if (w.length === 7 && w[5] === hamCode[h[0]]) later(2.5, 6, () => { if (!lost(h, 'their 73')) hamSay(h, `${hamYou} DE ${h[0]} R ${w[6]} 73`); });
+  else if (w.length === 6) { hamOpen[h[0]] = false; log(`${h[1]} logged you: code ${w[4] === hamCode[h[0]] ? 'right' : 'WRONG'}`); }
+}
+$('hamCq').onclick = () => { const h = HAMS[hamN++ % HAMS.length]; hamSay(h, `CQ DE ${h[0]} ${h[2]}`); screen.focus(); };
+$('hamCall').onclick = () => {
+  if (!hamYou) { log('send a CQ or a call from Meshlog first: the station needs your callsign', 'warn'); return; }
+  const h = HAMS[hamN++ % HAMS.length]; hamCode[h[0]] = newCode(); hamSay(h, `${hamYou} DE ${h[0]} ${h[2]} ${hamCode[h[0]]}${hamName(h)}`); screen.focus();
+};
+// the busy channel: other people's CQs, their contacts with each other, and some chat
+const HAM_CHAT = ['Good signals across the Pennines tonight', 'Anyone know why the Shap repeater is so quiet?', 'New antenna up, 6 dB better on the south side', 'Merry Christmas all',
+  'Heading up the hill with the T-Deck, back on in an hour', 'QRM here from the solar inverter, will try again later', '73 all, off for tea', 'First time on here, what do I need for a contact? Just a callsign and a locator?'];
+const hamRest = {};
+function hamTraffic() {
+  if (busy()) {
+    const free = HAMS.filter(h => Date.now() > (hamRest[h[0]] || 0)).sort(() => Math.random() - .5);
+    if (free.length < 2) { later(8, 14, hamTraffic); return; }
+    const [a, b] = free, ca = newCode(), cb = newCode(), r = Math.random();
+    if (r < .2) hamSay(a, HAM_CHAT[Math.random() * HAM_CHAT.length | 0]);
+    else {
+      hamSay(a, `CQ DE ${a[0]} ${a[2]}`);
+      hamRest[a[0]] = Date.now() + 75000;
+      if (r < .75) hamRest[b[0]] = Date.now() + 40000;
+      if (r < .75) {                                  // someone else answers it and they finish the contact
+        const steps = [[b, `${a[0]} DE ${b[0]} ${b[2]} ${cb}${hamName(b)}`], [a, `${b[0]} DE ${a[0]} ${a[2]} R ${cb} ${ca}${hamName(a)}`], [b, `${a[0]} DE ${b[0]} R ${ca} 73`]];
+        let t = 0;
+        for (const [h, line] of steps) { t += 5 + Math.random() * 5; setTimeout(() => { if (busy()) hamSay(h, line); }, t * 1000); }
+      }
+    }
+  }
+  later(8, 14, hamTraffic);
+}
+later(2, 4, hamTraffic);
 showGps();
 
 // time skips: screen asleep / app closed
@@ -717,7 +798,8 @@ function focusTargets() {
   for (const w of widgets) {
     if (w.kind === 'button' || (w.kind === 'label' && w.pressable))
       t.push({ w, x: w.x, y: w.y, ww: w.w || measure(w.text, w.size), hh: w.h || w.size + 4 });
-    else if (w.kind === 'list') w.rows.forEach((r, i) => t.push({ w, row: i + 1, x: w.x, y: w.y + i * 26 - w.scroll, ww: w.w, hh: 26 }));
+    else if (w.kind === 'list' && !w.rows.length) t.push({ w, row: 0, x: w.x, y: w.y, ww: w.w, hh: ROW });   // the device's cursor stops on an empty list too
+    else if (w.kind === 'list') w.rows.forEach((r, i) => t.push({ w, row: i + 1, x: w.x, y: w.y + i * ROW - w.scroll, ww: w.w, hh: ROW }));
   }
   return t.sort((a, b) => (a.y - b.y) || (a.x - b.x));
 }
@@ -735,8 +817,8 @@ function m9Key(e) {
   if (arrows[e.key]) {
     focusI = (focusI + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1) + t.length) % t.length;
     const f = t[focusI];
-    if (f.row) { const l = f.w, top = (f.row - 1) * 26;                     // keep the row in view
-      if (top < l.scroll) l.scroll = top; else if (top + 26 > l.scroll + l.h) l.scroll = top + 26 - l.h; }
+    if (f.row) { const l = f.w, top = (f.row - 1) * ROW;                    // keep the row in view
+      if (top < l.scroll) l.scroll = top; else if (top + ROW > l.scroll + l.h) l.scroll = top + ROW - l.h; }
   } else if (e.key === 'Enter') {
     const f = t[focusI];
     if (f.row) L('__list')(f.w.id, f.row); else L('__press')(f.w.id);
@@ -784,14 +866,14 @@ screen.addEventListener('pointerup', e => {
     // buttons and list rows take the tap themselves
     const hit = [...widgets].reverse().find(w => (w.kind === 'button' || w.kind === 'list' || (w.kind === 'label' && w.pressable)) &&
       p.x >= w.x && p.x <= w.x + (w.w || measure(w.text, w.size)) && p.y >= w.y && p.y <= w.y + (w.h || w.size + 4));
-    if (hit?.kind === 'list') { const row = Math.floor((p.y - hit.y + hit.scroll) / 26) + 1; if (row <= hit.rows.length) { hit.sel = row; L('__list')(hit.id, row); } }
+    if (hit?.kind === 'list') { const row = Math.floor((p.y - hit.y + hit.scroll) / ROW) + 1; if (row <= hit.rows.length) { hit.sel = row; L('__list')(hit.id, row); } }
     else if (hit) L('__press')(hit.id);
     else L('__input')('tap', p.x | 0, p.y | 0);
   }
   down = null;
 });
 screen.addEventListener('wheel', e => { const p = pagePos(e); const l = widgets.find(w => w.kind === 'list' && p.y >= w.y && p.y <= w.y + w.h);
-  if (l) { l.scroll = Math.max(0, Math.min(l.rows.length * 26 - l.h, l.scroll + e.deltaY / 2)); e.preventDefault(); } }, { passive: false });
+  if (l) { l.scroll = Math.max(0, Math.min(l.rows.length * ROW - l.h, l.scroll + e.deltaY / 2)); e.preventDefault(); } }, { passive: false });
 screen.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };

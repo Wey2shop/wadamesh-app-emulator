@@ -26,7 +26,6 @@ local caps = sys.caps()
 local TOUCH = caps.touch ~= false
 local sync_input                                           -- defined with the input handler
 local floor, abs, min, max = math.floor, math.abs, math.min, math.max
-local clear = ui.clear or function() end
 
 -- ---------- rules (see meshturf-PLAN.md) ----------
 local MAXS = 1                    -- a zone is BLUE (-1), nobody's (0) or RED (+1): one push captures it
@@ -39,7 +38,8 @@ local MT_EPOCH = 1704067200       -- 2024-01-01: message times are minutes since
 local MODES = { { "Walk", 300, 1000, "0.3-1 km" }, { "Cycle", 1000, 3000, "1-3 km" }, { "Drive", 3000, 8000, "3-8 km" } }
 local ZLAT, ZLON = 1 / 240, 1 / 120 -- a zone's size in degrees (about 460 x 580 m in the UK)
 local ZOOM_MIN, ZOOM_MAX, ZOOM_DEF = 10, 17, 14   -- 14 shows about 3 x 2 zones; grid from 12 up
-local MAX_ZONES = 900             -- zones.txt keeps the newest this many (the 32 KB file cap)
+-- zones.txt keeps the newest this many (more take too long to read; before beta_113 an app gets half the memory)
+local MAX_ZONES = caps.tap == nil and 300 or 600
 local SAVE_GAP_MS = 120000        -- zones.txt is rewritten at most every 2 min (and on push / close)
 local BUSY_PLAYERS = 15           -- more players than this heard in 2 hours: say the game is too big
 
@@ -192,6 +192,14 @@ local function note_player(pid, tm, z, ts)
 end
 
 -- ---------- saving ----------
+-- Long texts are joined this way, a line each: table.concat asks for its room without clearing up
+-- first, so near the memory limit it can fail with plenty to clear.
+function app.join(t, a, b)
+  a, b = a or 1, b or #t
+  if a >= b then return t[a] or "" end
+  local m = (a + b) // 2
+  return app.join(t, a, m) .. "\n" .. app.join(t, m + 1, b)
+end
 local function save_store()
   store.set("team", team or "")
   for k, v in pairs(stat) do store.set(k, tostring(v)) end
@@ -208,17 +216,20 @@ local function save_zones(force)
   if not (fs and fs.write) or not (zones_dirty or players_dirty) then return end
   local now = sys.millis()
   if not force and now - zones_saved_ms < SAVE_GAP_MS then return end  -- spare the flash
-  local out, list = {}, {}
-  for z in pairs(zones) do list[#list + 1] = z end
-  if #list > MAX_ZONES then                                 -- too many for the file: drop the stalest
-    table.sort(list, function(a, b) return zones[a].t > zones[b].t end)
-    for i = MAX_ZONES + 1, #list do zones[list[i]] = nil end
+  local ts = {}
+  for _, v in pairs(zones) do ts[#ts + 1] = v.t end
+  if #ts > MAX_ZONES then                                   -- too many: drop the stalest
+    table.sort(ts)
+    local oldest = ts[#ts - MAX_ZONES + 1]
+    for z, v in pairs(zones) do if v.t < oldest then zones[z] = nil end end
   end
+  ts = nil                                                  -- the room is needed for the text
+  local out = {}
   for pid, p in pairs(players) do
     out[#out + 1] = "P " .. pid .. " " .. p.team .. " " .. p.seen .. " " .. (p.lz or "-") .. " " .. (p.lt or 0)
   end
   for z, v in pairs(zones) do out[#out + 1] = z .. " " .. v.s .. " " .. v.t .. " " .. (v.my or 0) end
-  local data = table.concat(out, "\n")
+  local data = app.join(out)
   if #data > 32000 then data = data:sub(1, 32000) end     -- the 32 KB file cap
   if fs.write("zones.txt", data) then zones_dirty, players_dirty, zones_saved_ms = false, false, now end
 end
@@ -250,6 +261,10 @@ local function load()
   if fs and fs.read then
     local data = fs.read("zones.txt")
     if data then
+      local ts, oldest = {}, 0                               -- more than fit: only the newest are read in
+      for tm in data:gmatch("%f[^\n%z]%w+ %-?%d+ (%d+) %d+%f[\n%z]") do ts[#ts + 1] = tonumber(tm) end
+      if #ts > MAX_ZONES then table.sort(ts); oldest = ts[#ts - MAX_ZONES + 1] end
+      ts = nil
       for line in data:gmatch("[^\n]+") do
         local pid, pt, seen, lz, lt = line:match("^P (%x+) (%u+) (%d+) (%S+) (%d+)$")
         if pid then
@@ -258,6 +273,7 @@ local function load()
                            lt = z and tonumber(lt) ~= 0 and tonumber(lt) or nil, recent = {} }
         else
           local z, s, tm, my = line:match("^(%w+) (%-?%d+) (%d+) (%d+)$")
+          if z and tonumber(tm) < oldest then z = nil end
           if z and norm_zone(z) == z then
             zones[z] = { s = clamp(tonumber(s), -MAXS, MAXS), t = tonumber(tm), my = tonumber(my) ~= 0 and tonumber(my) or nil }
           elseif z then
@@ -704,9 +720,48 @@ centre_map = function()
 end
 
 -- ---------- screens ----------
-local function menu_button(fn)
-  if ui.button then ui.button("Menu", W - 46, 3, 42, 18, fn) end
+-- One full-page drawing area, two strips for the map screen and one list, made once and reused. The
+-- firmware keeps the memory of each canvas until the app closes, so new ones per screen would
+-- slowly use it all up. Whatever a screen doesn't need waits out of sight, to the right.
+local function put_away()
+  if not app.page then
+    app.page = ui.canvas(W, H)
+    app.strip1, app.strip2 = ui.canvas(W, MAP_Y), ui.canvas(W, 30)
+  end
+  if app.list then app.list:clear(); app.list:pos(W + 20, 0) end
+  for _, b in pairs(app.btns) do b.w:pos(W + 20, 0) end
+  app.page:pos(W + 20, 0); app.strip1:pos(W + 20, 0); app.strip2:pos(W + 20, 0)
 end
+local function show_page()                                   -- every screen but the map
+  put_away()
+  cv = app.page; cv:pos(0, 0); cv:fill(0x0D121B)
+end
+local function show_strips()                                 -- above and below the map
+  put_away()
+  app.strip1:pos(0, 0); app.strip2:pos(0, H - 30)
+  return app.strip1, app.strip2
+end
+-- Buttons are made once too, for touch screens. Without one the d-pad cursor would stop on the ones
+-- waiting out of sight, so there they are only drawn (the keys do the same jobs).
+app.btns = {}
+local function button(t, x, y, w, h, fn)
+  if not (TOUCH and ui.button) then return end
+  local b = app.btns[t]
+  if not b then b = {}; app.btns[t] = b; b.w = ui.button(t, x, y, w, h, function() b.fn() end) end
+  b.fn = fn; b.w:pos(x, y)
+end
+local function draw_menu_btn()                               -- no touch screen: a label for the menu key
+  if TOUCH then return end
+  cv:rect(W - 46, 3, 42, 18, 0x2A323C, true, 6)
+  cv:text(W - 25 - ui.text_w("Menu", 12) // 2, 5, "Menu", WHITE, 12)
+end
+local function menu_button(fn) button("Menu", W - 46, 3, 42, 18, fn) end
+local function use_list(x, y)                                -- at the menu's spot it runs off the right edge
+  if not app.list then app.list = ui.list(8, 30, W - 16, H - 34) end
+  menu_list = app.list; menu_list:pos(x, y)
+end
+-- how far down the list can start so that n rows fit under it
+local function rows_top(n) return max(34, H - n * ((ui.text_h and ui.text_h(12) or 15) + 14) - 4) end
 
 local open_menu, build_map, build_chan                       -- defined below
 
@@ -723,6 +778,7 @@ local function header(status, scol)
     local size = ui.text_w(status, 12) <= W - 12 and 12 or 10
     cv:text(6, 24, status, scol or C.sub, size)
   end
+  draw_menu_btn()
 end
 
 local function status_line(now)
@@ -749,23 +805,21 @@ local function footer()
 end
 
 build_map = function()
-  clear()
   if not (caps.map and wada.map and ui.clear) then
     view = "nomap"
-    cv = ui.canvas(W, H); cv:pos(0, 0)
+    show_page()
     menu_button(function() open_menu() end)
     return
   end
   local ok, v = pcall(wada.map.view, 0, MAP_Y, W, MAP_H)
   if not ok or not v then
     view = "nomap"
-    cv = ui.canvas(W, H); cv:pos(0, 0)
+    show_page()
     menu_button(function() open_menu() end)
     return
   end
   mapv = v
-  hud_top = ui.canvas(W, MAP_Y); hud_top:pos(0, 0)
-  hud_bot = ui.canvas(W, 30); hud_bot:pos(0, H - 30)
+  hud_top, hud_bot = show_strips()
   menu_button(function() open_menu() end)
   view = "map"
   centre_map()
@@ -779,10 +833,10 @@ end
 -- no game channel yet: say how to make one, and list the private channels already there
 build_chan = function()
   close_map()
-  clear()
   view = "chan"
-  cv = ui.canvas(W, H); cv:pos(0, 0)
-  cv:fill(0x0D121B)
+  show_page()
+  local cs = playable_channels()
+  local top = rows_top(#cs + 1)
   cv:text(12, 8, "Pick your group's channel", C.text, 18)
   local y = 34
   for _, l in ipairs({
@@ -790,10 +844,11 @@ build_chan = function()
     "One of you makes a private channel in WADAMESH",
     "and shares it with the group. Everyone picks it",
     "here. Not Public, #hashtag or test channels." }) do
-    cv:text(12, y, l, C.sub, 12); y = y + 15
+    if y + 15 <= top then cv:text(12, y, l, C.sub, 12) end   -- many channels: the rows need the room
+    y = y + 15
   end
-  menu_list = ui.list(12, y + 4, W - 24, H - y - 10)
-  for _, c in ipairs(playable_channels()) do
+  use_list(8, top)
+  for _, c in ipairs(cs) do
     menu_list:add("Play on " .. c, function()
       chan = c; save_store(); toast("Playing on " .. c .. ". Have fun!"); build_map()
       if not heard then add_event("To see others: Settings > App permissions > Mesh Turf: Read channel messages ON", WARN) end
@@ -814,24 +869,22 @@ end
 
 -- first run: pick a team, once
 local function build_team()
-  clear()
   view = "team"
-  cv = ui.canvas(W, H); cv:pos(0, 0)
-  cv:fill(0x0D121B)
-  cv:text(12, 8, "Mesh Turf", C.text, 20)
-  cv:text(12, 36, "Pick your team. It's locked, so choose well:", C.sub, 12)
-  cv:text(12, 52, "Menu > Start over resets you, but the other", C.sub, 12)
-  cv:text(12, 68, "team opens 7 days after your last capture.", C.sub, 12)
-  cv:text(12, 152, "To see others: Settings > App permissions >", C.sub, 12)
-  cv:text(12, 168, "Mesh Turf > Read channel messages ON.", C.sub, 12)
+  show_page()
+  cv:text(12, 6, "Mesh Turf", C.text, 20)
+  cv:text(12, 32, "Pick your team. It's locked, so choose well:", C.sub, 12)
+  cv:text(12, 47, "Menu > Start over resets you, but the other", C.sub, 12)
+  cv:text(12, 62, "team opens 7 days after your last capture.", C.sub, 12)
+  cv:text(12, 82, "To see others: Settings > App permissions >", C.sub, 12)
+  cv:text(12, 97, "Mesh Turf > Read channel messages ON.", C.sub, 12)
   -- after a Start over: the other team waits until 7 days after your last push, the same rule
   -- every other player's app applies (they'd ignore your pushes until then anyway)
   local prev = store.get("prevteam", "")
   local wait_min, wait = team_wait(prev)
   if wait_min > 0 then
-    cv:text(12, 190, "You were " .. prev .. ": the other team opens in " .. wait .. ".", WARN, 12)
+    cv:text(12, 116, "You were " .. prev .. ": the other team opens in " .. wait .. ".", WARN, 12)
   else
-    cv:text(12, 190, "Menu > How to play explains the rules.", C.sub, 12)
+    cv:text(12, 116, "Menu > How to play explains the rules.", C.sub, 12)
   end
   local function pick(t)
     if wait_min > 0 and t ~= prev then
@@ -846,12 +899,10 @@ local function build_team()
     if settle_channel() then build_map() else build_chan() end
     publish(true)
   end
-  if ui.button then
-    ui.button("Join RED", 20, 84, 130, 48, function() pick("RED") end)
-    ui.button("Join BLUE", W - 150, 84, 130, 48, function() pick("BLUE") end)
-  end
-  cv:rect(20, 136, 130, 4, RED, true, 2)
-  cv:rect(W - 150, 136, 130, 4, BLUE, true, 2)
+  use_list(8, rows_top(2))
+  menu_list:add("Join RED", function() pick("RED") end)
+  menu_list:add("Join BLUE", function() pick("BLUE") end)
+  if menu_list.color then menu_list:color(1, RED); menu_list:color(2, BLUE) end
 end
 
 -- Start over: what a fresh install would have done (WADAMESH keeps app data across reinstalls).
@@ -881,14 +932,19 @@ local function close_menu()
   build_map()
 end
 
-local function chan_text() return "Channel: " .. (chan or "(pick one)") end
+local function chan_text()                                   -- cut to the part of the row that shows
+  local t = "Channel: " .. (chan or "(pick one)")
+  if ui.text_w(t, 12) <= 146 then return t end
+  while #t > 1 and ui.text_w(t .. "..", 12) > 146 do t = t:sub(1, -2) end
+  return t .. ".."
+end
 
 local function draw_menu_panel()
   cv:fill(0x0D121B)
   cv:text(8, 6, menu_page == "pin" and "Menu > New pin"
     or menu_page == "reset" and "Menu > Start over" or "Menu", C.text, 16)
   -- on the main page the panel stops short, leaving the bottom-left corner for Start over
-  cv:rect(8, 30, 140, menu_page == "main" and H - 70 or H - 38, 0x060A18, true, 10)
+  cv:rect(8, 30, 140, menu_page == "main" and TOUCH and H - 70 or H - 38, 0x060A18, true, 10)
   if menu_page == "reset" then                                  -- exactly what Start over does, before you confirm
     local other = team == "RED" and "BLUE" or "RED"
     local wm, wt = team_wait(team)
@@ -953,7 +1009,8 @@ local HELP = {
     "Each zone once an hour. At most 8 captures an hour." } },
   { "Your group", {
     "For a small group in one area (about 10 km), 10-15 out at once at most: every line is repeated across the whole mesh.",
-    "One of you makes a private channel in WADAMESH and shares it. Everyone picks it in the app. Public, #hashtag and test channels can't be used.",
+    "One of you makes a private channel in WADAMESH and shares it. Everyone picks it in the app. Public, #hashtag and test channels can't be used." } },
+  { "Seeing others", {
     "To see others' captures, turn ON Read channel messages in Settings > App permissions > Mesh Turf. WADAMESH never asks for it.",
     "The app only hears the channel while it's open." } },
   { "Missed zones", {
@@ -987,6 +1044,8 @@ local function draw_help()
     end
     cv:text(10, y, line, C.text, 12); y = y + 19
   end
+  local keys = "Left/Right: page   Up: menu"
+  if not TOUCH then cv:text(W - 8 - ui.text_w(keys, 12), 8, keys, C.sub, 12) end
 end
 
 local function help_turn(d)
@@ -995,15 +1054,14 @@ local function help_turn(d)
 end
 
 local function open_help()
-  clear()
   view, help_page = "help", 1
-  cv = ui.canvas(W, H); cv:pos(0, 0)
+  show_page()
   draw_help()
-  if ui.button then
-    ui.button("Back", W - 46, 3, 42, 18, function() open_menu() end)
-    ui.button("< Prev", 8, H - 28, 70, 24, function() help_turn(-1) end)
-    ui.button("Next >", W - 78, H - 28, 70, 24, function() help_turn(1) end)
-  end
+  button("Back", W - 46, 3, 42, 18, function() open_menu() end)
+  button("< Prev", 8, H - 28, 70, 24, function() help_turn(-1) end)
+  button("Next >", W - 78, H - 28, 70, 24, function() help_turn(1) end)
+  gpsq.ok_ms = sys.millis()                                  -- the rest of the press that opened it is not "next"
+  sync_input()
 end
 
 -- the menu has three short pages: main, new pin, start over
@@ -1011,11 +1069,11 @@ open_menu = function(page)
   if not team then return end
   page = page or "main"
   close_map()
-  clear()
   view, menu_page = "menu", page
-  cv = ui.canvas(W, H); cv:pos(0, 0)
+  show_page()
   draw_menu_panel()
-  menu_list = ui.list(156, 30, W - 160, H - 34)
+  use_list(156, 30)
+  sync_input()                                               -- no touch: let the d-pad walk the menu
   if page == "pin" then
     menu_list:add("< Back", function() open_menu() end)
     for i, m in ipairs(MODES) do
@@ -1045,8 +1103,9 @@ open_menu = function(page)
   end)
   menu_list:add("Back to map", close_menu)
   -- bottom-left corner, under the stats panel: it explains itself before anything is cleared
-  if ui.button then ui.button("Start over", 8, H - 34, 140, 28, function() open_menu("reset") end) end
-  sync_input()                                             -- no touch: let the d-pad walk the menu
+  -- (no touch screen: a row at the end instead, for the cursor)
+  button("Start over", 8, H - 34, 140, 28, function() open_menu("reset") end)
+  if not TOUCH then menu_list:add("Start over", function() open_menu("reset") end) end
 end
 
 -- ---------- lifecycle ----------
@@ -1171,9 +1230,10 @@ local function handle_input(ev)
   end
   if view == "help" then                                      -- swipe or trackball left/right, or , and .
     local d = ev.dir or ev.key or ""
+    if d == "enter" and sys.millis() - (gpsq.ok_ms or 0) < 400 then return end
     if d == "left" or d == "," then help_turn(-1)
     elseif d == "right" or d == "." or d == "enter" then help_turn(1)
-    elseif d == "l" or d == "q" or d == "backspace" then open_menu() end
+    elseif d == "l" or d == "q" or d == "backspace" or (not TOUCH and d == "up") then open_menu() end
     return
   end
   if ev.type ~= "key" then return end
@@ -1197,10 +1257,10 @@ end
 app.on_input = handle_input
 
 -- With no touch screen the firmware walks the cursor over lists and buttons only while the app
--- has no on_input: hand the keys back on the team, channel, menu and help screens.
+-- has no on_input: hand the keys back on the team, channel and menu screens.
 sync_input = function()
   if TOUCH then return end
-  local want = (view == "map" or view == "nomap") and handle_input or nil
+  local want = (view == "map" or view == "nomap" or view == "help") and handle_input or nil
   if app.on_input ~= want then app.on_input = want end
 end
 

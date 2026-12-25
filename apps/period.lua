@@ -203,13 +203,30 @@ local function load_days()
   cfg.widget = (wm == "shown" or wm == "hidden") and wm or "discreet"
 end
 
+-- Lines are joined this way, each ending in a new line: table.concat asks for its room without
+-- clearing up first, so near the memory limit it can fail with plenty to clear.
+function app.join(t, a, b)
+  if a >= b then return t[a] or "" end
+  local m = (a + b) // 2
+  return app.join(t, a, m) .. "\n" .. app.join(t, m + 1, b)
+end
+function app.lines(t)
+  if #t == 0 then return "\n" end
+  t[#t + 1] = ""
+  return app.join(t, 1, #t)
+end
+
 local function file_text()
   local days = {}
   for n in pairs(period) do days[#days + 1] = n end
   table.sort(days)
   local out = {}
-  for i, n in ipairs(days) do local y, m, d = from_days(n); out[i] = string.format("%04d%02d%02d", y, m, d) end
-  return table.concat(out, "\n") .. "\n"
+  local y, m, d
+  for i, n in ipairs(days) do                                -- the day after the last one needs no working out
+    if n - 1 == days[i - 1] and d < 28 then d = d + 1 else y, m, d = from_days(n) end
+    out[i] = y * 10000 + m * 100 + d .. ""
+  end
+  return app.lines(out)
 end
 
 local function changed()                                    -- after any edit: save soon, redraw
@@ -230,6 +247,11 @@ end
 local function cell_xy(i) return GX + (i % 7) * CELL_W, TITLE_H + INFO_H + DAYS_H + (i // 7) * CELL_H end
 local function page_first() return days_of(year, month, 1) - (wday(days_of(year, month, 1)) - 1) end
 
+local function draw_menu_btn()                               -- drawn, not a widget: on_tap checks it
+  cv:rect(W - 46, 2, 42, 18, 0x2A323C, true, 6)
+  cv:text(W - 25 - ui.text_w("Menu", 12) // 2, 4, "Menu", PAPER, 12)
+end
+
 local function draw_month()
   cv:fill(PAPER)
   local title = MONTHS[month] .. " " .. year
@@ -237,6 +259,7 @@ local function draw_month()
   cv:text(26, 3, title, DARKRED, 14)
   cv:text(8, 3, "<", RED, 14)
   cv:text(34 + tw, 3, ">", RED, 14)
+  draw_menu_btn()
   local st, sc = status()
   cv:text(8, TITLE_H + 1, st, sc, 12)
   cv:rect(0, TITLE_H + INFO_H, W, DAYS_H, RED, true, 0)
@@ -298,19 +321,31 @@ local function heading(t, sub)
   cv:fill(PAPER)
   cv:rect(0, 0, W, 26, RED, true, 0)
   cv:text(8, 4, t, PAPER, 16)
-  if sub then cv:text(8, 30, sub, DARKRED, 12) end
+  if sub then cv:text(8, 27, sub, DARKRED, 12) end
 end
 local function list_area(y) cv:rect(0, y, W, H - y, LISTBG, true, 0); cv:line(0, y, W, y, RED) end
+-- One drawing area and one list, made once and used by every screen. The firmware keeps the memory
+-- of each canvas until the app closes, so a new one per screen would slowly use it all up.
 local function new_screen(v)
-  ui.clear()
-  view, list = v, nil
-  cv = ui.canvas(W, H); cv:pos(0, 0)
+  view = v
+  if not cv then cv = ui.canvas(W, H); cv:pos(0, 0) end
+  if list then list:clear(); list:pos(W + 20, 0) end        -- out of sight until a screen needs it
+  cv:fill(PAPER)
 end
+-- where the list's dark area starts: room for n rows at the bottom, or the whole page under the title
+local function list_top(n)
+  if not n then return 46 end
+  return max(46, H - n * ((ui.text_h and ui.text_h(12) or 15) + 14) - 8)
+end
+local function place_list(x, y)                              -- as tall as the tallest page needs: lower
+  if not list then list = ui.list(8, 50, W - 16, H - 52) end -- down it hangs off the bottom, empty there
+  list:pos(x, y)
+end
+local function make_list(n) local y = list_top(n); list_area(y); place_list(8, y + 4) end
 
 open_month = function()
   new_screen("month")
   dirty_draw = true
-  if ui.button then ui.button("Menu", W - 46, 2, 42, 18, function() open_menu() end) end
   sync_input()
 end
 
@@ -326,8 +361,7 @@ open_day = function()
   elseif n > (today_n or n) then sub = "In the future"
   end
   heading(LONG_DAY[wday(n)] .. " " .. sel.d .. " " .. MONTHS[sel.m] .. " " .. sel.y, sub)
-  list_area(46)
-  list = ui.list(8, 50, W - 16, H - 54)
+  make_list()
   if not period[n] then
     list:add("Period started", function()                  -- marks your usual length from here
       for k = 0, (est and est.plen or cfg.plen) - 1 do
@@ -378,8 +412,7 @@ open_menu = function(page)
     for _, t in ipairs({ "This clears every marked day", "and your settings from this", "device. It can't be undone." }) do
       cv:text(10, y, t, INK, 14); y = y + 20
     end
-    list_area(H - 2 * 26 - 8)
-    list = ui.list(8, H - 2 * 26 - 4, W - 16, 2 * 26)
+    make_list(2)
     list:add("No, keep it", function() open_menu() end)
     list:add("Yes, delete everything", function()
       period = {}
@@ -397,7 +430,7 @@ open_menu = function(page)
   cv:text(8, 4, "Menu", PAPER, 16)
   list_area(26)
   draw_stats()
-  list = ui.list(156, 30, W - 160, H - 34)
+  place_list(156, 30)                                        -- beside the figures: it runs off the right edge
   list:add("Help", function() open_menu("help") end)
   list:add(cycle_label(), function()                        -- 20..45, steps of 1, wraps round
     cfg.cycle = cfg.cycle >= 45 and 20 or cfg.cycle + 1
@@ -430,7 +463,7 @@ local open_help
 open_help = function()
   new_screen("help")
   heading("Help")
-  local y = 32
+  local y = 30
   for _, para in ipairs(HELP) do
     local line = ""
     for word in para:gmatch("%S+") do
@@ -438,10 +471,9 @@ open_help = function()
       if ui.text_w(try, 12) > W - 20 and line ~= "" then cv:text(10, y, line, INK, 12); y = y + 15; line = word
       else line = try end
     end
-    cv:text(10, y, line, INK, 12); y = y + 20
+    cv:text(10, y, line, INK, 12); y = y + 17
   end
-  list_area(H - 30)
-  list = ui.list(8, H - 28, W - 16, 26)
+  make_list(1)
   list:add("< Back", function() open_menu() end)
   sync_input()
 end
@@ -543,7 +575,7 @@ end
 function app.on_tap(ev)
   if view ~= "month" then return end
   if ev.y < TITLE_H then
-    if ev.x > W - 50 then return end                        -- the Menu button
+    if ev.x > W - 50 then open_menu(); return end           -- the Menu button
     local tw = ui.text_w(MONTHS[month] .. " " .. year, 14)
     if ev.x < 24 then turn(-1) elseif ev.x > 26 + tw then turn(1) else go_today() end
     return

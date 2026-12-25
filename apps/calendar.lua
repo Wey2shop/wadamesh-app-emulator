@@ -123,6 +123,19 @@ local function load_notes()
   end
 end
 
+-- Lines are joined this way, each ending in a new line: table.concat asks for its room without
+-- clearing up first, so near the memory limit it can fail with plenty to clear.
+function app.join(t, a, b)
+  if a >= b then return t[a] or "" end
+  local m = (a + b) // 2
+  return app.join(t, a, m) .. "\n" .. app.join(t, m + 1, b)
+end
+function app.lines(t)
+  if #t == 0 then return "\n" end
+  t[#t + 1] = ""
+  return app.join(t, 1, #t)
+end
+
 local function file_text()
   local keys = {}
   for k, l in pairs(notes) do if #l > 0 then keys[#keys + 1] = k end end
@@ -131,7 +144,7 @@ local function file_text()
   for _, k in ipairs(keys) do
     for _, t in ipairs(notes[k]) do out[#out + 1] = k .. " " .. t end
   end
-  return table.concat(out, "\n") .. "\n"
+  return app.lines(out)
 end
 
 -- written only after an edit; the file system takes one write a second, so retry next tick
@@ -143,7 +156,13 @@ local function save_notes()
   if fs.write(FILE, file_text()) then dirty_file = false end
 end
 
-local function used_bytes() return #file_text() end
+-- how full the calendar is, of 30000: the size of its file. Before beta_113 an app gets half the
+-- memory, and there a note counts for more: its text twice, and 50 for the room each one takes
+local function used_bytes()
+  local n, small = 1, caps.tap == nil
+  for _, l in pairs(notes) do for _, t in ipairs(l) do n = n + #t + 10 + (small and #t + 50 or 0) end end
+  return n
+end
 
 local function toast(m)
   toast_msg, toast_until = m, sys.millis() + 2500
@@ -269,10 +288,28 @@ local function heading(t, sub)
   cv:fill(PAPER)
   cv:rect(0, 0, W, 26, RED, true, 0)
   cv:text(8, 4, t, PAPER, 16)
-  if sub then cv:text(8, 30, sub, DARKRED, 12) end
+  if sub then cv:text(8, 27, sub, DARKRED, 12) end
 end
 
 local function list_area(y) cv:rect(0, y, W, H - y, LISTBG, true, 0); cv:line(0, y, W, y, RED) end
+-- One drawing area and one list, made once and used by every screen. The firmware keeps the memory
+-- of each canvas until the app closes, so a new one per screen would slowly use it all up.
+local function new_screen(v)
+  view = v
+  if not cv then cv = ui.canvas(W, H); cv:pos(0, 0) end
+  if list then list:clear(); list:pos(W + 20, 0) end        -- out of sight until a screen needs it
+  cv:fill(PAPER)
+end
+-- where the list's dark area starts: room for n rows at the bottom, or the whole page under the title
+local function list_top(n)
+  if not n then return 46 end
+  return max(46, H - n * ((ui.text_h and ui.text_h(12) or 15) + 14) - 8)
+end
+local function place_list(x, y)                              -- as tall as the tallest page needs: lower
+  if not list then list = ui.list(8, 50, W - 16, H - 52) end -- down it hangs off the bottom, empty there
+  list:pos(x, y)
+end
+local function make_list(n) local y = list_top(n); list_area(y); place_list(8, y + 4) end
 
 local function day_title(s)
   return LONG_DAY[weekday(s.y, s.m, s.d)] .. " " .. s.d .. " " .. MONTHS[s.m] .. " " .. s.y
@@ -293,21 +330,16 @@ local function add_note()
 end
 
 open_month = function()
-  ui.clear()
-  view, list = "month", nil
-  cv = ui.canvas(W, H); cv:pos(0, 0)
+  new_screen("month")
   dirty_draw = true
   sync_input()
 end
 
 open_day = function()
-  ui.clear()
-  view = "day"
-  cv = ui.canvas(W, H); cv:pos(0, 0)
+  new_screen("day")
   local l = notes[key_of(sel.y, sel.m, sel.d)] or {}
   heading(day_title(sel), #l == 0 and "No notes yet" or (#l == 1 and "1 note" or #l .. " notes"))
-  list_area(46)
-  list = ui.list(8, 50, W - 16, H - 54)
+  make_list()
   for i, t in ipairs(l) do
     list:add(snippet(t, W - 50), function() open_note(i) end)
   end
@@ -318,10 +350,11 @@ end
 
 local function wrap(text, x, y, w, size, col, bottom)
   local line, lh = "", (ui.text_h and ui.text_h(size) or size + 3)
+  if y + lh > bottom then return end                         -- no room for even one line
   for word in text:gmatch("%S+") do
     local try = line == "" and word or (line .. " " .. word)
     if ui.text_w(try, size) > w and line ~= "" then
-      if y + lh > bottom then cv:text(x, y, line .. " ...", col, size); return end
+      if y + 2 * lh > bottom then cv:text(x, y, line .. " ...", col, size); return end
       cv:text(x, y, line, col, size); y = y + lh; line = word
     else line = try end
   end
@@ -331,14 +364,11 @@ end
 open_note = function(i)
   local l = notes[key_of(sel.y, sel.m, sel.d)]
   if not (l and l[i]) then open_day(); return end
-  ui.clear()
-  view, open_idx = "note", i
-  cv = ui.canvas(W, H); cv:pos(0, 0)
+  new_screen("note"); open_idx = i
   heading(day_title(sel), #l > 1 and ("Note " .. i .. " of " .. #l) or nil)
   local rows = 3
-  wrap(l[i], 10, 50, W - 20, 14, INK, H - rows * 26 - 10)
-  list_area(H - rows * 26 - 8)
-  list = ui.list(8, H - rows * 26 - 4, W - 16, rows * 26)
+  wrap(l[i], 10, 48, W - 20, 14, INK, list_top(rows))
+  make_list(rows)
   list:add("Edit", function()
     ui.input("Edit note", l[i], function(t)
       if not t then return end
@@ -350,13 +380,10 @@ open_note = function(i)
     end, NOTE_MAX)
   end)
   list:add("Delete", function()                             -- asks first
-    ui.clear()
-    view = "del"
-    cv = ui.canvas(W, H); cv:pos(0, 0)
+    new_screen("del")
     heading("Delete this note?", day_title(sel))
-    wrap(l[i], 10, 50, W - 20, 12, INK, H - 2 * 26 - 12)
-    list_area(H - 2 * 26 - 8)
-    list = ui.list(8, H - 2 * 26 - 4, W - 16, 2 * 26)
+    wrap(l[i], 10, 48, W - 20, 12, INK, list_top(2))
+    make_list(2)
     list:add("No, keep it", function() open_note(i) end)
     list:add("Yes, delete it", function()
       table.remove(l, i)

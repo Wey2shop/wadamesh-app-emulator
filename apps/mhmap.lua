@@ -57,7 +57,6 @@ local function tap_tick(scr)
   if f.scr == scr and app.on_tap then app.on_tap({ type = f.type, x = f.x, y = f.y }) end
 end
 local floor, abs, min, max = math.floor, math.abs, math.min, math.max
-local clear = ui.clear or function() end
 
 -- ---------- look ----------
 local BG, PANEL = 0x0D121B, 0x060A18
@@ -199,6 +198,15 @@ local function recentre()
 end
 
 -- ---------- header and footer ----------
+app.btns = {}                                                -- drawn buttons on this screen; on_tap checks them
+local function button(t, x, y, w, h, fn) app.btns[#app.btns + 1] = { t = t, x = x, y = y, w = w, h = h, fn = fn } end
+local function draw_btns()
+  for _, b in ipairs(app.btns) do
+    cv:rect(b.x, b.y, b.w, b.h, 0x2A323C, true, 6)
+    cv:text(b.x + (b.w - ui.text_w(b.t, 12)) // 2, b.y + (b.h - 15) // 2, b.t, WHITE, 12)
+  end
+end
+
 local function draw_top()
   cv = top
   cv:fill(BG)
@@ -216,6 +224,7 @@ local function draw_top()
   local L = LEVELS[level_shown]
   local g = "grid: " .. L.name
   cv:text(W - 6 - ui.text_w(g, 10), 26, g, L.col, 10)
+  draw_btns()
 end
 
 local function draw_bot(now)
@@ -294,24 +303,44 @@ end
 
 local open_menu, sync_input                                   -- defined below
 local function menu_button()
-  if ui.button then ui.button("Menu", W - 46, 3, 42, 18, function() open_menu() end) end
+  button("Menu", W - 46, 3, 42, 18, function() open_menu() end)
+end
+
+-- One full-page drawing area, two strips for the map screen and one list, made once and reused. The
+-- firmware keeps the memory of each canvas until the app closes, so new ones per screen would
+-- slowly use it all up. Whatever a screen doesn't need waits out of sight, to the right.
+local function put_away()
+  if not app.page then
+    app.page = ui.canvas(W, H)
+    app.strip1, app.strip2 = ui.canvas(W, MAP_Y), ui.canvas(W, 30)
+  end
+  if app.list then app.list:clear(); app.list:pos(W + 20, 0) end
+  app.btns = {}
+  app.page:pos(W + 20, 0); app.strip1:pos(W + 20, 0); app.strip2:pos(W + 20, 0)
+end
+local function show_page()                                   -- every screen but the map
+  put_away()
+  cv = app.page; cv:pos(0, 0); cv:fill(BG)
+end
+local function show_strips()                                 -- above and below the map
+  put_away()
+  app.strip1:pos(0, 0); app.strip2:pos(0, H - 30)
+  return app.strip1, app.strip2
 end
 
 local function open_map()
-  clear()
   close_map()
   local ok, v = false, nil
   if caps.map and wada.map and ui.clear then ok, v = pcall(wada.map.view, 0, MAP_Y, W, MAP_H) end
   if not ok or not v then
     view = "nomap"
-    cv = ui.canvas(W, H); cv:pos(0, 0)
+    show_page()
     menu_button()
     sync_input()
     return
   end
   mapv = v
-  top = ui.canvas(W, MAP_Y); top:pos(0, 0)
-  bot = ui.canvas(W, 30); bot:pos(0, H - 30)
+  top, bot = show_strips()
   view = "map"
   menu_button()
   sync_input()
@@ -319,10 +348,9 @@ local function open_map()
 end
 
 local function open_big()
-  clear()
   close_map()
   view = "big"
-  cv = ui.canvas(W, H); cv:pos(0, 0)
+  show_page()
   draw_big()
   sync_input()
 end
@@ -450,11 +478,11 @@ local function close_menu() menu_list = nil; open_map() end
 
 open_menu = function()
   close_map()
-  clear()
   view = "menu"
-  cv = ui.canvas(W, H); cv:pos(0, 0)
+  show_page()
   draw_menu_panel()
-  menu_list = ui.list(156, 30, W - 160, H - 34)
+  if not app.list then app.list = ui.list(156, 30, W - 160, H - 34) end
+  menu_list = app.list; menu_list:pos(156, 30)
   menu_list:add(mode_text(), function() toggle_mode(); menu_list:set(1, mode_text()) end)
   menu_list:add("Big locator", function() menu_list = nil; open_big() end)
   menu_list:add("Back to me", function() look = nil; close_menu() end)
@@ -495,6 +523,7 @@ local HELP = {
     "Your position stays on the device. It saves only the zoom level." } },
 }
 local help_page = 1
+local HELP_KEYS = not TOUCH and "Left/Right: page   Up: menu" or nil
 
 local function draw_help()
   cv:fill(BG)
@@ -512,6 +541,8 @@ local function draw_help()
     end
     cv:text(10, y, line, C.text, 12); y = y + 19
   end
+  draw_btns()
+  if HELP_KEYS then cv:text(W - 8 - ui.text_w(HELP_KEYS, 12), 8, HELP_KEYS, CYAN, 12) end
 end
 
 local function help_turn(dlt)
@@ -520,16 +551,16 @@ local function help_turn(dlt)
 end
 
 open_help = function()
-  clear()
   view, help_page = "help", 1
   menu_list = nil
-  cv = ui.canvas(W, H); cv:pos(0, 0)
-  draw_help()
-  if ui.button then
-    ui.button("Back", W - 46, 3, 42, 18, function() open_menu() end)
-    ui.button("< Prev", 8, H - 28, 70, 24, function() help_turn(-1) end)
-    ui.button("Next >", W - 78, H - 28, 70, 24, function() help_turn(1) end)
+  show_page()
+  if TOUCH then
+    button("Back", W - 46, 3, 42, 18, function() open_menu() end)
+    button("< Prev", 8, H - 28, 70, 24, function() help_turn(-1) end)
+    button("Next >", W - 78, H - 28, 70, 24, function() help_turn(1) end)
   end
+  ok_ms = sys.millis()                                       -- the rest of the press that opened it is not "next"
+  draw_help()
   sync_input()
 end
 
@@ -546,10 +577,10 @@ local function handle_input(ev)
     if now - ok_ms < 400 then return end
     ok_ms = now
   elseif ev.type == "down" or ev.type == "up" then return end
-  if view == "help" then                                     -- touch boards: keys turn the pages
+  if view == "help" then                                     -- keys turn the pages
     if d == "left" or d == "," then help_turn(-1)
     elseif d == "right" or d == "." or ok then help_turn(1)
-    elseif d == "l" or d == "q" or d == "backspace" then open_menu() end
+    elseif d == "l" or d == "q" or d == "backspace" or (not TOUCH and d == "up") then open_menu() end
     return
   end
   if view == "menu" then
@@ -580,15 +611,18 @@ end
 app.on_input = handle_input
 
 -- With no touch screen the firmware walks its cursor over lists and buttons only while the app
--- has no on_input: hand the keys back on the menu and guide.
+-- has no on_input: hand the keys back on the menu.
 sync_input = function()
   if TOUCH then return end
   local want = handle_input
-  if view == "menu" or view == "help" then want = nil end
+  if view == "menu" then want = nil end
   if app.on_input ~= want then app.on_input = want end
 end
 
 function app.on_tap(ev)
+  for _, b in ipairs(app.btns) do                            -- a little slack round each drawn button
+    if ev.x >= b.x - 4 and ev.x < b.x + b.w + 4 and ev.y >= b.y - 4 and ev.y < b.y + b.h + 4 then b.fn(); return end
+  end
   if view == "big" then open_map(); return end
   if view ~= "map" or not mapv then return end
   local y = ev.y - MAP_Y

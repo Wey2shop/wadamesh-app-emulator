@@ -120,6 +120,20 @@ local perm_said_ms = -1e9
 local WIRE_MAX = 160                      -- MeshCore's cap on "Name: text"
 local pending_ok, ok_ms = false, -1e9
 
+-- Long texts are joined this way, a line each: table.concat asks for its room without clearing up
+-- first, so near the memory limit it can fail with plenty to clear.
+function app.join(t, a, b)
+  a, b = a or 1, b or #t
+  if a >= b then return t[a] or "" end
+  local m = (a + b) // 2
+  return app.join(t, a, m) .. "\n" .. app.join(t, m + 1, b)
+end
+function app.lines(t)                                       -- the same, ending in a new line
+  if #t == 0 then return "\n" end
+  t[#t + 1] = ""
+  return app.join(t)
+end
+
 -- ---------- dates ----------
 -- days since 1970-01-01 (Howard Hinnant's days_from_civil), exact for any Gregorian date
 local function days_of(y, m, d)
@@ -261,7 +275,7 @@ end
 local function reps_text()
   local out = {}
   for _, r in ipairs(reps) do out[#out + 1] = r.start .. " " .. r.f .. " " .. r.n .. " " .. r.text end
-  return table.concat(out, "\n") .. "\n"
+  return app.lines(out)
 end
 
 -- ---------- files ----------
@@ -287,7 +301,7 @@ local function notes_text()
   for _, k in ipairs(keys) do
     for _, t in ipairs(notes[k]) do out[#out + 1] = k .. " " .. t end
   end
-  return table.concat(out, "\n") .. "\n"
+  return app.lines(out)
 end
 
 local function mark_seen(id)
@@ -324,7 +338,7 @@ local function inbox_text()
     waiting[e.id] = true
   end
   for _, id in ipairs(seen_order) do if not waiting[id] then out[#out + 1] = "S " .. id end end
-  return table.concat(out, "\n") .. "\n"
+  return app.lines(out)
 end
 
 -- written only after a change; the file system takes one write a second, so one file a tick
@@ -340,7 +354,15 @@ local function save_files()
   elseif fs.write(INBOX_FILE, inbox_text()) then dirty_inbox = false end
 end
 
-local function used_bytes() return #notes_text() + #reps_text() end
+-- how full the calendar is, of 30000: the size of its files. Before beta_113 an app gets half the
+-- memory, and there an event counts for more: its text twice, and 50 for the room each one takes
+local function used_bytes()
+  local n, small = 2, caps.tap == nil
+  local function count(len, text) n = n + len + (small and text + 50 or 0) end
+  for _, l in pairs(notes) do for _, t in ipairs(l) do count(#t + 10, #t) end end
+  for _, r in ipairs(reps) do count(#r.text + #tostring(r.n) + 13, #r.text) end
+  return n
+end
 
 local function toast(m)
   toast_msg, toast_until = m, sys.millis() + 2500
@@ -585,6 +607,11 @@ local function info_text()
   return "Group: " .. chan, DARKRED
 end
 
+local function draw_menu_btn()                               -- drawn, not a widget: on_tap checks it
+  cv:rect(W - 46, 2, 42, 18, 0x2A323C, true, 6)
+  cv:text(W - 25 - ui.text_w("Menu", 12) // 2, 4, "Menu", PAPER, 12)
+end
+
 local function draw_month()
   cv:fill(PAPER)
   -- title: < Month Year >, the Menu button sits top right
@@ -593,6 +620,7 @@ local function draw_month()
   cv:text(8, 3, "<", RED, 16)
   cv:text(26, 3, title, DARKRED, 16)
   cv:text(34 + tw, 3, ">", RED, 16)
+  draw_menu_btn()
   -- the group line: channel and inbox
   local it, ic = info_text()
   if #inbox > 0 then cv:rect(4, TITLE_H, W - 8, INFO_H - 1, 0xDCE6F7, true, 4) end
@@ -692,16 +720,29 @@ local function heading(t, sub)
   cv:fill(PAPER)
   cv:rect(0, 0, W, 26, RED, true, 0)
   cv:text(8, 4, snippet(t, W - 16, 16), PAPER, 16)
-  if sub then cv:text(8, 30, snippet(sub, W - 16, 12), DARKRED, 12) end
+  if sub then cv:text(8, 27, snippet(sub, W - 16, 12), DARKRED, 12) end
 end
 
 local function list_area(y) cv:rect(0, y, W, H - y, LISTBG, true, 0); cv:line(0, y, W, y, RED) end
 
+-- One drawing area and one list, made once and used by every screen. The firmware keeps the memory
+-- of each canvas until the app closes, so a new one per screen would slowly use it all up.
 local function new_screen(v)
-  ui.clear()
-  view, list = v, nil
-  cv = ui.canvas(W, H); cv:pos(0, 0)
+  view = v
+  if not cv then cv = ui.canvas(W, H); cv:pos(0, 0) end
+  if list then list:clear(); list:pos(W + 20, 0) end        -- out of sight until a screen needs it
+  cv:fill(PAPER)
 end
+-- where the list's dark area starts: room for n rows at the bottom, or the whole page under the title
+local function list_top(n)
+  if not n then return 46 end
+  return max(46, H - n * ((ui.text_h and ui.text_h(12) or 15) + 14) - 8)
+end
+local function place_list(x, y)                              -- as tall as the tallest page needs: lower
+  if not list then list = ui.list(8, 50, W - 16, H - 52) end -- down it hangs off the bottom, empty there
+  list:pos(x, y)
+end
+local function make_list(n) local y = list_top(n); list_area(y); place_list(8, y + 4) end
 
 local function day_title(s)
   return LONG_DAY[weekday(s.y, s.m, s.d)] .. " " .. s.d .. " " .. MONTHS[s.m] .. " " .. s.y
@@ -709,10 +750,11 @@ end
 
 local function wrap(text, x, y, w, size, col, bottom)
   local line, lh = "", (ui.text_h and ui.text_h(size) or size + 3)
+  if y + lh > bottom then return end                         -- no room for even one line
   for word in text:gmatch("%S+") do
     local try = line == "" and word or (line .. " " .. word)
     if ui.text_w(try, size) > w and line ~= "" then
-      if y + lh > bottom then cv:text(x, y, line .. " ...", col, size); return end
+      if y + 2 * lh > bottom then cv:text(x, y, line .. " ...", col, size); return end
       cv:text(x, y, line, col, size); y = y + lh; line = word
     else line = try end
   end
@@ -738,7 +780,6 @@ end
 open_month = function()
   new_screen("month")
   dirty_draw = true
-  if ui.button then ui.button("Menu", W - 46, 2, 42, 18, function() open_menu() end) end
   sync_input()
 end
 
@@ -757,8 +798,7 @@ open_day = function()
   local rs = reps_on(sel.y, sel.m, sel.d)
   local count = #l + #rs
   heading(day_title(sel), count == 0 and "Nothing on yet" or (count == 1 and "1 event: open it to send it" or count .. " events: open one to send it"))
-  list_area(46)
-  list = ui.list(8, 50, W - 16, H - 54)
+  make_list()
   for i, t in ipairs(l) do
     list:add(snippet(t, W - 50, 14), function() open_note(i) end)
   end
@@ -782,10 +822,9 @@ local function open_send(k, full, f, n, back)
   local s = from_key(k)
   local when = f and (rule_text(f, n) .. " from " .. short_date(s)) or short_date(s)
   heading("Send to " .. chan .. "?", when .. (#full > SEND_MAX and "  (first " .. SEND_MAX .. " characters)" or ""))
-  wrap(text, 10, 50, W - 20, 14, INK, H - 2 * 26 - 34)
-  cv:text(10, H - 2 * 26 - 26, "Everyone on " .. snippet(chan, 120, 10) .. " can add it.", GREY, 10)
-  list_area(H - 2 * 26 - 8)
-  list = ui.list(8, H - 2 * 26 - 4, W - 16, 2 * 26)
+  wrap(text, 10, 48, W - 20, 14, INK, list_top(2) - 16)
+  cv:text(10, list_top(2) - 15, "Everyone on " .. snippet(chan, 120, 10) .. " can add it.", GREY, 10)
+  make_list(2)
   list:add("Yes, send it", function()
     if send_event(k, text, f, n) then toast("Sending to " .. chan) end
     back()
@@ -800,9 +839,8 @@ open_note = function(i)
   new_screen("note")
   heading(day_title(sel) .. (#l > 1 and ("  (" .. i .. "/" .. #l .. ")") or ""))
   local rows = 5
-  wrap(l[i], 10, 32, W - 20, 14, INK, H - rows * 26 - 10)
-  list_area(H - rows * 26 - 8)
-  list = ui.list(8, H - rows * 26 - 4, W - 16, rows * 26)
+  wrap(l[i], 10, 28, W - 20, 14, INK, list_top(rows))
+  make_list(rows)
   if chan then
     list:add("Send to " .. chan, function() open_send(key_of(sel.y, sel.m, sel.d), l[i], nil, nil, function() open_note(i) end) end)
   else
@@ -824,9 +862,8 @@ open_note = function(i)
   list:add("Delete", function()                             -- asks first
     new_screen("del")
     heading("Delete this note?", day_title(sel))
-    wrap(l[i], 10, 50, W - 20, 12, INK, H - 2 * 26 - 12)
-    list_area(H - 2 * 26 - 8)
-    list = ui.list(8, H - 2 * 26 - 4, W - 16, 2 * 26)
+    wrap(l[i], 10, 48, W - 20, 12, INK, list_top(2))
+    make_list(2)
     list:add("No, keep it", function() open_note(i) end)
     list:add("Yes, delete it", function()
       table.remove(l, i)
@@ -847,9 +884,8 @@ open_series = function(j)
   new_screen("series")
   heading(snippet(r.text, W - 16, 16), rule_text(r.f, r.n) .. " from " .. short_date(r.s))
   local rows = 5
-  wrap(r.text, 10, 50, W - 20, 12, INK, H - rows * 26 - 10)
-  list_area(H - rows * 26 - 8)
-  list = ui.list(8, H - rows * 26 - 4, W - 16, rows * 26)
+  wrap(r.text, 10, 44, W - 20, 12, INK, list_top(rows))
+  make_list(rows)
   if chan then
     list:add("Send to " .. chan, function() open_send(r.start, r.text, r.f, r.n, function() open_series(j) end) end)
   else
@@ -870,9 +906,8 @@ open_series = function(j)
   list:add("Delete the whole series", function()             -- asks first
     new_screen("del")
     heading("Delete this series?", rule_text(r.f, r.n) .. " from " .. short_date(r.s))
-    wrap(r.text, 10, 50, W - 20, 12, INK, H - 2 * 26 - 12)
-    list_area(H - 2 * 26 - 8)
-    list = ui.list(8, H - 2 * 26 - 4, W - 16, 2 * 26)
+    wrap(r.text, 10, 48, W - 20, 12, INK, list_top(2))
+    make_list(2)
     list:add("No, keep it", function() open_series(j) end)
     list:add("Yes, delete every date", function()
       table.remove(reps, j); dirty_reps = true; widget_key = ""
@@ -889,18 +924,19 @@ open_repeat = function(draft)
   new_screen("repeat")
   local s = from_key(draft.start)
   local function describe()
-    cv:rect(0, 46, W, 50, PAPER, true, 0)
+    local top = list_top(4)                                  -- the two lines sit just above the rows
+    local size = top < 80 and 12 or 14
+    cv:rect(0, 42, W, top - 42, PAPER, true, 0)
     local on = ({ W = "on " .. LONG_DAY[weekday(s.y, s.m, s.d)] .. "s",
                   F = "on alternate " .. LONG_DAY[weekday(s.y, s.m, s.d)] .. "s",
                   M = "on the " .. s.d .. (s.d > 28 and " (or the month's last day)" or ""),
                   Y = "on " .. s.d .. " " .. MONTHS[s.m] })[draft.f]
-    cv:text(10, 50, snippet(FREQ_LONG[draft.f] .. ", " .. on, W - 20, 14), INK, 14)
-    cv:text(10, 70, "Starts " .. short_date(s) .. (draft.n > 0 and (", ends after " .. draft.n .. " times") or ", no end"), DARKRED, 12)
+    cv:text(10, top - 15 - (size == 14 and 18 or 15), snippet(FREQ_LONG[draft.f] .. ", " .. on, W - 20, size), INK, size)
+    cv:text(10, top - 15, "Starts " .. short_date(s) .. (draft.n > 0 and (", ends after " .. draft.n .. " times") or ", no end"), DARKRED, 12)
   end
   heading("Repeat", snippet(draft.text, W - 16, 12))
   describe()
-  list_area(96)
-  list = ui.list(8, 100, W - 16, H - 104)
+  make_list(4)
   local function often_label() return "How often: " .. FREQ_LONG[draft.f] end
   local function ends_label() return "Ends: " .. (draft.n == 0 and "never" or ("after " .. draft.n .. " times")) end
   list:add(often_label(), function()
@@ -949,8 +985,7 @@ local add_all_received
 open_inbox = function()
   new_screen("inbox")
   heading("Inbox", #inbox == 0 and "Nothing new" or ("From " .. (chan or "your group") .. ". Tap one to add or reject"))
-  list_area(46)
-  list = ui.list(8, 50, W - 16, H - 54)
+  make_list()
   if #inbox > 1 then
     list:add("Add all " .. #inbox, function()
       local n, full = add_all_received()
@@ -968,8 +1003,7 @@ open_inbox = function()
     list:add("Reject all " .. #inbox, function()
       new_screen("rejall")
       heading("Reject all " .. #inbox .. "?")
-      list_area(H - 2 * 26 - 8)
-      list = ui.list(8, H - 2 * 26 - 4, W - 16, 2 * 26)
+      make_list(2)
       list:add("No", function() open_inbox() end)
       list:add("Yes, reject all", function()
         inbox = {}; dirty_inbox = true; widget_key = ""
@@ -999,9 +1033,8 @@ open_item = function(id)
     heading("From " .. e.from, day_title(s) .. (#l > 0 and ("  (" .. #l .. " already)") or ""))
   end
   local rows = 3
-  wrap(e.text, 10, 50, W - 20, 14, INK, H - rows * 26 - 10)
-  list_area(H - rows * 26 - 8)
-  list = ui.list(8, H - rows * 26 - 4, W - 16, rows * 26)
+  wrap(e.text, 10, 48, W - 20, 14, INK, list_top(rows))
+  make_list(rows)
   list:add("Add", function()
     if used_bytes() + #e.text + 20 > 30000 then toast("Notes are full: delete some old ones"); return end
     if e.f then
@@ -1051,7 +1084,7 @@ end
 open_setup = function()
   new_screen("setup")
   heading("Setup guide", "Once per device. Hears only while open")
-  local y = 46
+  local y = 44
   local function step(ok, t1, t2)
     cv:text(8, y, ok and "OK" or "--", ok and 0x1E8E3E or RED, 12)
     cv:text(34, y, t1, INK, 12); y = y + 14
@@ -1064,8 +1097,7 @@ open_setup = function()
   step(send_state == "ok", "3. Post to channels as me: Allow it",
        send_state == "ok" and "Sending works" or send_state == "denied" and "Refused: turn it ON in the same place"
        or "Asked on your first Send, or turn it ON there")
-  list_area(H - 3 * 26 - 8)
-  list = ui.list(8, H - 3 * 26 - 4, W - 16, 3 * 26)
+  make_list(2)
   list:add(chan and ("Channel: " .. chan) or "Pick the channel >", function() open_chan(open_setup) end)
   list:add("< Back", function() open_help() end)
   sync_input()
@@ -1077,8 +1109,7 @@ local function chan_label() return "Channel: " .. (chan or "(pick one)") end
 open_menu = function()
   new_screen("menu")
   heading("Menu", chan and ("Group channel: " .. chan) or "No group channel yet")
-  list_area(46)
-  list = ui.list(8, 50, W - 16, H - 54)
+  make_list()
   list:add(inbox_label(), function() open_inbox() end)
   list:add(chan_label(), function() open_chan() end)
   list:add("Help", function() open_help() end)
@@ -1091,12 +1122,12 @@ open_chan = function(back)
   new_screen("chan")
   local cs = private_channels()
   heading("Group channel", #cs == 0 and "No private channel on this device yet" or "Pick the channel your group shares")
-  local y = 46
-  for _, t in ipairs({ "One of you makes a private channel in", "WADAMESH and shares it. Everyone picks it", "here. Not Public, #hashtag or test channels." }) do
+  local rows = #cs + (chan and 2 or 1)
+  local y = 44
+  if list_top(rows) >= y + 45 then for _, t in ipairs({ "One of you makes a private channel in", "WADAMESH and shares it. Everyone picks it", "here. Not Public, #hashtag or test channels." }) do
     cv:text(10, y, t, INK, 12); y = y + 15
-  end
-  list_area(96)
-  list = ui.list(8, 100, W - 16, H - 104)
+  end end
+  make_list(rows)
   for _, c in ipairs(cs) do
     list:add((c == chan and "* " or "") .. c, function()
       if c ~= chan then chan = c; store.set("chan", "c:" .. c); outbox = {} end
@@ -1125,7 +1156,7 @@ local HELP = {
 open_help = function()
   new_screen("help")
   heading("Help")
-  local y = 32
+  local y = 30
   for _, para in ipairs(HELP) do
     local line = ""
     for word in para:gmatch("%S+") do
@@ -1133,10 +1164,9 @@ open_help = function()
       if ui.text_w(try, 12) > W - 20 and line ~= "" then cv:text(10, y, line, INK, 12); y = y + 15; line = word
       else line = try end
     end
-    cv:text(10, y, line, INK, 12); y = y + 19
+    cv:text(10, y, line, INK, 12); y = y + 16
   end
-  list_area(H - 2 * 26 - 8)
-  list = ui.list(8, H - 2 * 26 - 4, W - 16, 2 * 26)
+  make_list(2)
   list:add("Setup guide >", function() open_setup() end)
   list:add("< Back", function() open_menu() end)
   sync_input()
@@ -1245,7 +1275,7 @@ end
 function app.on_tap(ev)
   if view ~= "month" then return end
   if ev.y < TITLE_H then
-    if ev.x > W - 50 then return end                        -- the Menu button
+    if ev.x > W - 50 then open_menu(); return end           -- the Menu button
     local tw = ui.text_w(MONTHS[month] .. " " .. year, 16)
     if ev.x < 24 then turn(-1) elseif ev.x > 28 + tw then turn(1) else go_today() end
     return

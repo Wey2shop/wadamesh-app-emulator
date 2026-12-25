@@ -147,7 +147,7 @@ local CAPS = { sdk_ext = true, keyboard = true, touch = true, sd = true, sd_list
 function sys.caps()
   local c = {}; for k, v in pairs(CAPS) do c[k] = v end
   if JS_notouch() then c.touch, c.tap = false, false end   -- M9 mode: a board with no touch screen
-  if JS_oldfw() then c.tap = nil end                        -- beta_112: no app.on_tap yet
+  if JS_oldfw() then c.tap, c.export = nil, nil end                        -- beta_112: no app.on_tap yet
   return c
 end
 function __has_input() return App ~= nil and App.on_input ~= nil end
@@ -224,8 +224,8 @@ function fs.write(name, data)
 end
 function fs.append(name, data)
   if not write_ok() then return false, "too fast" end
+  if #data > 32768 then return false, "too big" end      -- the cap is per write: an appended file may grow past it
   local s = (JS_fget(APP_ID, name) or "") .. data
-  if #s > 32768 then return false, "too big" end
   JS_fset(APP_ID, name, s); return true
 end
 function fs.list() return {} end
@@ -374,7 +374,9 @@ local function sandbox()
     print = function(...) local t = {}; for i = 1, select("#", ...) do t[i] = tostring((select(i, ...))) end; JS_log(table.concat(t, " ")) end }
 end
 
+local fs_export = fs.export
 function __load(id, src)
+  fs.export = not JS_oldfw() and fs_export or nil           -- beta_112 has no wada.fs.export
   APP_ID, App, crashed = id, nil, false
   cbs, list_cbs, timers, pending, heartbeat, granted = {}, {}, {}, {}, nil, {}
   local chunk, err = load(src, "=" .. id .. ".lua", "t", sandbox())

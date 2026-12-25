@@ -32,7 +32,6 @@ local WHITE, INK, PINK = 0xFFFFFF, 0x10131A, 0xFF8FA3
 local DEFAULT_NAME = "Meshling"
 local caps = sys.caps()
 local sin, floor, abs = math.sin, math.floor, math.abs
-local clear = ui.clear or function() end             -- older firmware has no ui.clear
 
 local ACTIVE_MS, IDLE_MS = 120, 220                  -- tick period while animating / at rest
 local HOP, REST = 7, 4                               -- frames per hop, frames resting on a tower
@@ -401,6 +400,15 @@ local function befriend(h)
   seen[h] = true
   seen_list[#seen_list + 1] = h
   add_tower(h)
+  while #towers > 60 do                                      -- a busy mesh: the longest-known one makes room
+    local o = 1
+    for i = 2, #towers do if towers[i].born < towers[o].born then o = i end end
+    local old = towers[o].h
+    if trip then for _, s in ipairs(trip.stops) do if s == old then old = nil; break end end end
+    if not old then break end                                -- it's being visited: next time
+    table.remove(towers, o); towers_by[old], seen[old] = nil, nil
+    for i, s in ipairs(seen_list) do if s == old then table.remove(seen_list, i); break end end
+  end
   map_dirty = true
   loc_ms = -1e9                                      -- look its position up on the next map frame
   pet.joy = clamp(pet.joy + 15, 0, 100)
@@ -931,6 +939,42 @@ end
 local TOUCH = caps.touch ~= false                          -- hdr.sync_input is defined with the input handler
 local HINT = TOUCH and "P pet  N name  L menu  M map  B sky" or "OK pet  Up menu  Down map  </> look"
 
+-- One full-page drawing area, two strips for the map screen and one list, made once and reused. The
+-- firmware keeps the memory of each canvas until the app closes, so new ones per screen would
+-- slowly use it all up. Whatever a screen doesn't need waits out of sight, to the right.
+function app.put_away()
+  if not app.page then
+    app.page = ui.canvas(W, H)
+    app.strip1, app.strip2 = ui.canvas(W, MAP_Y), ui.canvas(W, 30)
+  end
+  if app.list then app.list:clear(); app.list:pos(W + 20, 0) end
+  for _, b in pairs(app.btns) do b.w:pos(W + 20, 0) end
+  app.page:pos(W + 20, 0); app.strip1:pos(W + 20, 0); app.strip2:pos(W + 20, 0)
+end
+function app.show_page()                                   -- every screen but the map
+  app.put_away()
+  cv = app.page; cv:pos(0, 0); cv:fill(0x0D121B)
+end
+function app.show_strips()                                 -- above and below the map
+  app.put_away()
+  app.strip1:pos(0, 0); app.strip2:pos(0, H - 30)
+  return app.strip1, app.strip2
+end
+-- Buttons are made once too, for touch screens. Without one the d-pad cursor would stop on the ones
+-- waiting out of sight, so there they are only drawn (the keys do the same jobs).
+app.btns = {}
+function app.button(t, x, y, w, h, fn)
+  if not (TOUCH and ui.button) then return end
+  local b = app.btns[t]
+  if not b then b = {}; app.btns[t] = b; b.w = ui.button(t, x, y, w, h, function() b.fn() end) end
+  b.fn = fn; b.w:pos(x, y)
+end
+function app.draw_menu_btn()                               -- no touch screen: a label for the menu key
+  if TOUCH then return end
+  cv:rect(W - 46, 3, 42, 18, 0x2A323C, true, 6)
+  cv:text(W - 25 - ui.text_w("Menu", 12) // 2, 5, "Menu", WHITE, 12)
+end
+
 -- name, mood and the route (or a hint) along the top; shared by both modes
 -- "From name > To name" for the hop in progress; worked out once per hop
 -- the name of the repeater it is standing on (or just hopped off); worked out once per landing
@@ -969,6 +1013,7 @@ local function draw_header(now, stops, extra)
   else
     cv:text(hdr.mood_x, hdr.mood_y, hdr.mood, hdr.mood_c, hdr.mood_size)
   end
+  app.draw_menu_btn()
   if draw_route_label(stops) then return end
   if extra then
     cv:text(6, 24, extra, C.sub, 12)
@@ -1089,11 +1134,12 @@ local function refresh_locations(now)
   if now - loc_ms < 60000 or not mesh.contacts then return end
   loc_ms = now
   loc, rname = {}, {}
-  local best = {}
+  local want, best = {}, {}                                  -- only the repeaters it has met: every contact's
+  for _, t in ipairs(towers) do want[t.h:lower()] = true end -- name and place would fill the app's memory
   local n = math.min(mesh.contact_count and mesh.contact_count() or 100, 300)
   local off = 0
   while off < n do
-    local list = mesh.contacts(off, 100)
+    local list = mesh.contacts(off, 10)                      -- a few at a time: 100 at once is 50 KB
     if not list or #list == 0 then break end
     for _, c in ipairs(list) do
       if (c.type == 2 or c.type == 3) and c.pubkey then         -- repeaters and room servers
@@ -1101,7 +1147,7 @@ local function refresh_locations(now)
         local has_pos = c.lat_e6 and c.lat_e6 ~= 0
         for L = 2, 6, 2 do
           local k = pk:sub(1, L)
-          if not best[k] or age < best[k] then                -- two keys share a prefix: trust the freshest
+          if want[k] and (not best[k] or age < best[k]) then  -- two keys share a prefix: trust the freshest
             best[k] = age
             rname[k] = c.name
             loc[k] = has_pos and { lat = c.lat_e6 / 1e6, lon = c.lon_e6 / 1e6 } or nil
@@ -1109,7 +1155,7 @@ local function refresh_locations(now)
         end
       end
     end
-    off = off + 100
+    off = off + 10
   end
   hdr.hop_key = nil                                          -- names may have changed
   local me = mesh.self and mesh.self()
@@ -1268,14 +1314,10 @@ local function map_char_pos()
 end
 
 local open_look                                            -- defined below; the header button calls it
-local function look_button()                               -- last widget made, so it sits on top
-  if ui.button then ui.button("Menu", W - 46, 3, 42, 18, function() open_look() end) end
-end
+local function look_button() app.button("Menu", W - 46, 3, 42, 18, function() open_look() end) end
 
 local function build_scene()
-  clear()
-  cv = ui.canvas(W, H)
-  cv:pos(0, 0)
+  app.show_page()
   star_key, hill_key, au_k = nil, nil, -1
   look_button()
 end
@@ -1289,15 +1331,14 @@ end
 
 local function enter_map()
   if not (caps.map and wada.map and ui.clear) then toast("This firmware has no map view for apps"); return end
-  clear()
+  if mapv then pcall(function() mapv:close() end); mapv = nil end
   local ok, v = pcall(wada.map.view, 0, MAP_Y, W, MAP_H)
   if not ok or not v then
     toast("Map view unavailable: " .. tostring(v))
     mode = "scene"; build_scene(); return
   end
   mapv = v
-  hud_top = ui.canvas(W, MAP_Y); hud_top:pos(0, 0)        -- created after the map, so they sit on top
-  hud_bot = ui.canvas(W, 30); hud_bot:pos(0, H - 30)
+  hud_top, hud_bot = app.show_strips()
   look_button()
   mode = "map"
   parts = {}
@@ -1332,11 +1373,11 @@ open_look = function()
   look_back = mode
   if mapv then pcall(function() mapv:close() end) end
   mapv, hud_top, hud_bot = nil, nil, nil
-  clear()
   mode = "menu"
   parts = {}
-  cv = ui.canvas(W, H); cv:pos(0, 0)
-  look_list = ui.list(156, 34, W - 162, H - 40)
+  app.show_page()
+  if not app.list then app.list = ui.list(156, 34, W - 162, H - 40) end
+  look_list = app.list; look_list:pos(156, 34)
   look_list:add(look_text(1), function() cycle(1) end)
   look_list:add(look_text(2), function() cycle(2) end)
   look_list:add(look_text(3), function() cycle(3) end)
