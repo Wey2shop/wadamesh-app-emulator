@@ -114,13 +114,32 @@ open_menu = function()
 end
 ```
 
+## Games
+
+| Game | About it |
+|---|---|
+| [Sudoku](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_sudoku) | Three levels, a clock, clashes in red, and your game kept while closed |
+| [Word search](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_wordsearch) | Six themes; words are hidden afresh each time |
+| [Paddle ball, like Pong](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_pong) | Against the device, first to 7 |
+| [Brick breaker, like Breakout](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_bricks) | Waves of bricks, some needing two hits |
+| [Alien waves, like Space Invaders](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_aliens) | Many moving things at once |
+| [Minesweeper](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_mines) | The first square is always safe |
+| [2048](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_2048) | Slide and join tiles; kept while closed |
+| [Fifteen](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_fifteen) | Slide the tiles into order; kept while closed |
+| [Four in a row](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_four) | The device thinks ahead a little on each tick |
+| [Noughts and crosses](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_noughts) | On Hard the device never loses |
+| [Pairs](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_pairs) | Matching cards with drawn pictures |
+| [Word guess, like Hangman](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_words) | Uses the keyboard; easy to put your own words in |
+| [Snake](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=demo_snake) | The shortest one to read |
+
+Except Snake, each has a **game kit** (title page, levels, pause, best scores) with the game itself below **YOUR GAME**, so you can swap in your own. They're original code; other games' names belong to their owners.
+
 ## Demos and complete apps
 
 | App | What it shows |
 |---|---|
 | `demo_chat` | Lists, typing, sending and receiving on a channel |
 | `demo_radar` | GPS, contacts, distance and drawing on a canvas |
-| `demo_snake` | A game loop, keys and swipes, and a saved best score |
 | `demo_traffic` | Received packets, a chart and the home screen widget |
 | `demo_compass` | GPS, contacts and direction: an arrow to any node |
 | `demo_pixels` | A cursor for keys and touch, and a drawing kept in a file |
