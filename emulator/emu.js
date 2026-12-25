@@ -3,6 +3,7 @@
 // emu.js: the pretend device and the pretend mesh around it. Nothing here knows about any one app:
 // app-specific traffic lives in test scripts (apps/sim/<id>.lua, or the Test script tab).
 import { LuaFactory } from 'https://cdn.jsdelivr.net/npm/wasmoon@1.16.0/+esm';
+import { DEVICES } from './devices.js';
 
 const S = 2, W = 320, H = 240, BAR = 22, BODY_H = H - BAR;
 const ROW = 29;                            // a wada.ui.list row on the device: 12 px text, 6 px padding, 2 px gap
@@ -620,33 +621,106 @@ function m9Key(e) {
     if (f.row) L('__list')(f.w.id, f.row); else L('__press')(f.w.id);
   }
 }
-// the on-screen M9 buttons: arrows repeat while held, Back and MAP close the app (firmware keys apps never get)
-const M9KEY = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', ok: 'Enter' };
-function m9Button(name) {
-  if (name === 'back' || name === 'map') {
-    if (appOpen) { log(`M9 ${name === 'map' ? 'MAP' : 'Back'} key: the firmware closes the app`); closeApp(); }
-    return;
+// ---------- the device's own keys, on its picture ----------
+const ARROW = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+const note = msg => toasts.push({ msg, until: performance.now() + 2600 });
+// shift, sym and alt: a tap arms the next key, a double tap locks, another tap lets go
+const mods = { shift: 0, sym: 0, alt: 0 }; let modAt = 0, modLast = '';
+function showMods() { for (const b of $('keypad').children) if (b.dataset.act in mods) { b.classList.toggle('once', mods[b.dataset.act] === 1); b.classList.toggle('locked', mods[b.dataset.act] === 2); } }
+function tapMod(m) {
+  const now = performance.now(), dbl = modLast === m && now - modAt < 450;
+  mods[m] = mods[m] === 0 ? 1 : mods[m] === 1 && dbl ? 2 : 0; modAt = now; modLast = m; showMods();
+}
+function typed(k) {                                            // the character a key gives with the modifiers as they are
+  const symbols = mods.sym || mods.alt, c = symbols ? k.sym || (k.ch === ' ' ? ' ' : '') : mods.shift ? k.ch?.toUpperCase() : k.ch;
+  for (const m in mods) if (mods[m] === 1) mods[m] = 0;
+  showMods(); return c;
+}
+function editField(key) {                                      // the typing window is open: keys go to its text
+  const t = $('askText'), a = t.selectionStart, b = t.selectionEnd;
+  if (key === 'Enter') answer(t.value);
+  else if (key === 'Backspace') { if (a !== b) t.setRangeText('', a, b, 'end'); else if (a) t.setRangeText('', a - 1, a, 'end'); }
+  else if (key === 'ArrowLeft' || key === 'ArrowRight') { const n = Math.max(0, Math.min(t.value.length, a + (key === 'ArrowLeft' ? -1 : 1))); t.setSelectionRange(n, n); }
+  else if (key.length === 1 && t.value.length - (b - a) < t.maxLength) t.setRangeText(key, a, b, 'end');
+}
+function press(key) {                                          // one key press reaching the firmware
+  if (asking) return editField(key);
+  if (!appOpen) { if (key === ' ' && !window.noTouch) note('Space locks the screen when no app is open'); return; }
+  sendKey(key);
+}
+// M9 keys the firmware keeps for itself: what each does while an app is open (THINKNODE_M9_SHORTCUTS.md)
+const M9_OWN = { back: ['Back', ''], home: ['Home', ''], msg: ['Chats', ' and opens Chats'], mentions: ['Mentions', ' and opens Mentions'],
+  advert: ['Advert', ' and opens Send Advert'], map: ['Map', ' and opens the Map'] };
+function deviceKey(k) {
+  const a = k.act;
+  if (!a) { const c = typed(k); if (c) press(c); }
+  else if (a in mods) tapMod(a);
+  else if (a === 'ball') { if (appOpen && !asking) { L('__input')('down', W / 2 | 0, BODY_H / 2 | 0); L('__input')('up', W / 2 | 0, BODY_H / 2 | 0); } }   // luaAppPress: a tap mid-screen
+  else if (M9_OWN[a]) {
+    if (asking && a === 'back') return answer(null);
+    if (appOpen) { log(`M9 ${M9_OWN[a][0]} key: the firmware closes the app${M9_OWN[a][1]}`); closeApp(); }
   }
-  if (appOpen) m9Key({ key: M9KEY[name] });
+  else if (a === 'centre') note('Not OK: apps never see this button. OK is the ↵ key');
+  else if (a === 'ctrl') note('Opens the Control Center on the device');
+  else if (a === 'none') note('The firmware gives this key no job');
+  else press(ARROW[a] || a);
 }
-function m9Flash(name) {
-  const b = document.querySelector(`[data-m9="${name}"]`); if (!b) return;
-  b.classList.add('lit'); clearTimeout(b.litT); b.litT = setTimeout(() => b.classList.remove('lit'), 120);
+const nowDevice = () => DEVICES[window.noTouch ? 'm9' : 'tdeck'];
+function drawDevice() {
+  const d = nowDevice(), pad = $('keypad'), pc = (v, of) => (v / of * 100).toFixed(3) + '%';
+  const place = (el, x, y, w, h) => Object.assign(el.style, { left: pc(x, d.w), top: pc(y, d.h), width: pc(w, d.w), height: pc(h, d.h) });
+  if (pad.dataset.dev === d.name) return;
+  pad.dataset.dev = d.name; pad.textContent = ''; $('art').src = d.art;
+  for (const m in mods) mods[m] = 0;
+  $('unit').style.aspectRatio = `${d.w} / ${d.h}`; pad.style.setProperty('--u', `${100 / d.w}cqw`);
+  place($('glass'), ...d.screen);
+  for (const k of d.keys) {
+    const b = document.createElement('button'); b.type = 'button'; b.tabIndex = -1; place(b, k.x, k.y, k.w, k.h); b.k = k;
+    b.dataset.act = k.act || ''; b.title = k.title || (k.sym ? `${k.ch.toUpperCase()}, or ${k.sym} with sym` : k.ch); b.setAttribute('aria-label', b.title);
+    if (k.cls) b.classList.add(k.cls);
+    if (k.arrow) { b.classList.add('arrow'); b.textContent = k.arrow; }
+    else if (k.print) b.append(Object.assign(document.createElement('b'), { textContent: k.print }));
+    else if (d.printSym && k.sym) b.append(Object.assign(document.createElement('i'), { textContent: k.sym }));
+    wireKey(b, k); pad.append(b);
+  }
 }
-document.querySelectorAll('[data-m9]').forEach(b => {
-  let rep = null;
-  const stop = () => { clearTimeout(rep); clearInterval(rep); rep = null; };
+function wireKey(b, k) {
+  let rep = 0, from = null, rolled = false;
+  const stop = () => { clearTimeout(rep); clearInterval(rep); rep = 0; };
   b.addEventListener('pointerdown', e => {
-    e.preventDefault(); const name = b.dataset.m9; m9Button(name);
-    if (M9KEY[name] && name !== 'ok') rep = setTimeout(() => { rep = setInterval(() => m9Button(name), 120); }, 400);
+    if (e.button) return;
+    e.preventDefault(); if (!asking) screen.focus({ preventScroll: true });
+    if (k.act === 'ball') { from = { x: e.clientX, y: e.clientY }; rolled = false; b.setPointerCapture(e.pointerId); return; }
+    if (k.act === 'advert') { from = {}; rep = setTimeout(() => { from = null; $('gpsOn').checked = !$('gpsOn').checked; $('gpsOn').dispatchEvent(new Event('change')); note($('gpsOn').checked ? 'GPS on' : 'GPS off'); }, 700); return; }
+    deviceKey(k);
+    if (k.repeat) rep = setTimeout(() => { rep = setInterval(() => deviceKey(k), 120); }, 400);
   });
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { stop(); screen.focus(); });
-});
+  b.addEventListener('pointermove', e => {                       // rolling the ball: a step for every 16 pixels
+    if (k.act !== 'ball' || !from) return;
+    const dx = e.clientX - from.x, dy = e.clientY - from.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 16) return;
+    from = { x: e.clientX, y: e.clientY }; rolled = true; roll(b, Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+  });
+  b.addEventListener('pointerup', () => { stop(); if (from && !rolled) deviceKey(k); from = null; });
+  for (const ev of ['pointerleave', 'pointercancel']) b.addEventListener(ev, () => { stop(); if (k.act !== 'ball' || ev === 'pointercancel') from = null; });
+  if (k.act === 'ball') { let acc = 0; b.addEventListener('wheel', e => { e.preventDefault(); acc += e.deltaY; if (Math.abs(acc) >= 40) { roll(b, acc > 0 ? 'down' : 'up'); acc = 0; } }, { passive: false }); }
+}
+function roll(b, dir) {
+  b.style.setProperty('--bx', dir === 'left' ? '20%' : dir === 'right' ? '80%' : '50%'); b.style.setProperty('--by', dir === 'up' ? '20%' : dir === 'down' ? '80%' : '50%');
+  clearTimeout(b.rollT); b.rollT = setTimeout(() => { b.style.removeProperty('--bx'); b.style.removeProperty('--by'); }, 160);
+  press(ARROW[dir]);
+}
+function flash(key) {                                          // a key on the computer's keyboard lights the same one on the picture
+  const c = key.length === 1 ? key.toLowerCase() : '';
+  const b = [...$('keypad').children].find(b => c ? b.k.ch === c || b.k.sym === c : key === 'Escape' ? b.k.act === 'back' : b.k.act === key || (b.k.act && ARROW[b.k.act] === key));
+  if (!b) return;
+  b.classList.add('lit'); clearTimeout(b.litT); b.litT = setTimeout(() => b.classList.remove('lit'), 140);
+}
 function pagePos(e) { const r = screen.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height - BAR }; }
 let down = null;
 screen.addEventListener('pointerdown', e => {
   screen.focus(); if (!appOpen) return;
-  if (window.noTouch) { toasts.push({ msg: 'M9 mode: no touch. Arrows = d-pad, Enter = OK', until: performance.now() + 1500 }); return; }
+  if (window.noTouch) { note('The M9 has no touchscreen: use its keys'); return; }
   const p = pagePos(e);
   down = { ...p, t: performance.now(), long: false };
   down.timer = setTimeout(() => { if (down) { down.long = true; L('__input')('long', p.x | 0, p.y | 0); } }, 500);
@@ -670,21 +744,23 @@ screen.addEventListener('pointerup', e => {
 });
 screen.addEventListener('wheel', e => { const p = pagePos(e); const l = widgets.find(w => w.kind === 'list' && p.y >= w.y && p.y <= w.y + w.h);
   if (l) { l.scroll = Math.max(0, Math.min(l.rows.length * ROW - l.h, l.scroll + e.deltaY / 2)); e.preventDefault(); } }, { passive: false });
+function sendKey(key) {                                        // a key for the open app, by its name in the browser
+  const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  if (window.noTouch && (arrows[key] || key === 'Enter' || key.length === 1)) m9Key({ key });
+  else if (arrows[key]) L('__input')('swipe', arrows[key]);
+  else if (key === 'Enter') L('__input')('key', 'enter');
+  else if (key === 'Backspace') L('__input')('key', 'backspace');
+  else if (key.length === 1) L('__input')('key', key);
+  else return false;
+  return true;
+}
 screen.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
-  if (e.key === 'Escape') { if (window.noTouch) m9Flash('back'); closeApp(); e.preventDefault(); return; }
-  if (!appOpen) return;
-  if (window.noTouch && (arrows[e.key] || e.key === 'Enter' || e.key.length === 1)) {
-    m9Flash(arrows[e.key] || (e.key === 'Enter' ? 'ok' : '')); m9Key(e); e.preventDefault(); return;
-  }
-  if (arrows[e.key]) L('__input')('swipe', arrows[e.key]);
-  else if (e.key === 'Enter') L('__input')('key', 'enter');
-  else if (e.key === 'Backspace') L('__input')('key', 'backspace');
-  else if (e.key.length === 1) L('__input')('key', e.key);
-  else return;
-  e.preventDefault();
+  flash(e.key);
+  if (e.key === 'Escape') { closeApp(); e.preventDefault(); return; }
+  if (appOpen && sendKey(e.key)) e.preventDefault();
 });
+$('askText').addEventListener('keydown', e => flash(e.key));
 // ---------- controls ----------
 const speedV = () => { speed = SPEEDS[+$('speed').value]; $('speedV').textContent = speed + '×'; };
 const nums = () => { $('rateV').textContent = $('rate').value + '/min'; $('chatV').textContent = $('chatter').value + '/min'; $('hopV').textContent = $('hopMax').value; $('battV').textContent = $('batt').value + '%'; };
@@ -692,10 +768,16 @@ for (const id of ['rate', 'chatter', 'hopMax', 'batt']) $(id).addEventListener('
 $('speed').oninput = speedV; nums(); speedV();
 export function applyMode() {
   window.noTouch = $('mode').value.startsWith('m9'); focusI = 0;
-  document.body.classList.toggle('m9', window.noTouch);
-  $('keysHelp').textContent = window.noTouch ? 'No touch: arrows = d-pad, Enter = OK, Esc = Back. Letters go to the app.'
-    : 'Click = tap, hold = long-press, drag = swipe. Click the screen, then type: arrows = trackball, Enter = select, Esc = close.';
+  document.body.classList.toggle('m9', window.noTouch); drawDevice();
+  document.querySelectorAll('.swap [data-dev]').forEach(b => b.setAttribute('aria-pressed', b.dataset.dev === (window.noTouch ? 'm9' : 'tdeck')));
+  $('fw').value = $('mode').value.endsWith('112') ? '112' : '';
+  $('keysHelp').textContent = window.noTouch ? 'Press the keys, or use your own keyboard: arrows = d-pad, Enter = OK (the ↵ key), Esc = Back.'
+    : 'Tap the screen, press the keys, drag the trackball. Or use your own keyboard: arrows = trackball, Esc = close.';
 }
+function setMode(dev, fw) { $('mode').value = dev + fw; $('mode').dispatchEvent(new Event('change')); }
+document.querySelectorAll('.swap [data-dev]').forEach(b => { b.onclick = () => setMode(b.dataset.dev, $('fw').value); });
+$('fw').onchange = () => setMode(window.noTouch ? 'm9' : 'tdeck', $('fw').value);
+for (const d of Object.values(DEVICES)) new Image().src = d.art;     // both ready, so swapping doesn't blink
 applyMode();
 
 function showSaved() {

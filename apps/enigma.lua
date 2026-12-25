@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Provided as is, with no ongoing maintenance planned. Anyone is welcome to change, fix,
 -- extend or translate it under the same licence.
--- enigma.lua: an Enigma M3 cipher machine with a chat for a PRIVATE channel. Type on the machine and
--- watch the lamps; everyone whose machine is set up the same sees the message deciphered in the chat.
+-- enigma.lua: a chat for a PRIVATE channel, enciphered on an Enigma M3. Each message shows the letters
+-- that came over the air and, under them, what your machine makes of them.
 --
 -- For fun, not for secrets: Enigma was broken in the 1940s. What keeps a message private is the
 -- channel's own encryption. Public, #hashtag and test channels are never used.
@@ -18,10 +18,8 @@
 -- Enigma has only A to Z. Space goes as X; X, Q, figures and . , ? ' ! / - : @ + & ( ) " go as Q and a letter,
 -- so they take two letters and come back exactly.
 --
--- Keys, chat: just type to write · Up/Down pick a message · OK opens it, or writes a new one. With no
--- touch screen: right is the menu, left the machine. Keys, machine: Backspace deletes (with nothing
--- typed: back to the chat) · OK/Enter sends. With no touch screen: left deletes, up or down is the chat.
--- Touch: tap a message to open it; on the machine a lamp types its letter and the paper sends.
+-- Keys: just type, OK/Enter sends, Backspace deletes. Up/Down pick a message, OK opens it. With no touch
+-- screen: right is the menu. Touch: tap a message to open it, tap the box for the typing window.
 -- Permissions: "Read channel messages" is never asked for: turn it on in Settings > App
 -- permissions > Enigma. "Post to channels as me" is asked on the first Send. The app hears the
 -- channel only while it's OPEN; for a line that came while it was closed: Menu > Paste a message.
@@ -63,11 +61,10 @@ local function tap_tick(scr)
   if f.scr == scr and app.on_tap then app.on_tap({ type = "tap", x = f.x, y = f.y }) end
 end
 
--- ---------- look: Meshlog's chat, and a machine with nickel rotors and warm lamps ----------
+-- ---------- look: Meshlog's chat ----------
 local BG, PANEL, MINE, OTHER = 0x0D121B, 0x060A18, 0x17324A, 0x1B2230
 local GOLD, CYAN, WHITE, GREY, WARN = 0xFFC94A, 0x5FD7E8, 0xFFFFFF, 0x8A919C, 0xFF6B6B
 local PALETTE = { 0xFF6B6B, 0x4DD07A, 0x5AA9FF, 0xFFC94A, 0xC58BFF, 0xFF9F5A, 0x3DD6C6, 0xFF7FC4 }
-local NICKEL, PAPER, INK, LAMP, REDINK = 0x8E9299, 0xF1E8D0, 0x1C1A16, 0xFFD23F, 0xA32020
 local LISTBG = C.panel or 0x16191F
 local CHAT_MAX, SEEN_MAX = 30, 120
 local CHAT_FILE, TAG = "chat.txt", "[EN1] "
@@ -213,7 +210,7 @@ for i = 1, 24 do                                            -- Q then: A..J figu
   OUT[ch], BACK[l] = "Q" .. l, ch
 end
 local function letters_for(ch) return OUT[ch] or (ch:match("^%u$") and ch) end
-local function read_back(s)                                 -- also fine with a text still being typed out
+local function read_back(s)                                
   local out, esc = "", false
   for i = 1, #s do
     local ch = s:sub(i, i)
@@ -238,23 +235,17 @@ local seen, seen_order = {}, {}
 local dirty_file, file_ms = false, 0
 local outbox, out_next_ms, out_denied_said = {}, 0, -1e9       -- { line, m = its chat message }
 local heard, send_state = false, "untried"
-local toast_msg, toast_until, widget_key = "", 0, nil
+local widget_key
 local pending_ok, ok_ms = false, -1e9
--- what is on the machine: a message being written, or one from the chat typing itself out
-local job = { text = "", cipher = "", ground = "AAA", key = "AAA", pos = { 0, 0, 0 } }
-local lit, lit_ms                         -- the lamp that is on
-local draw_machine, draw_title, draw_rotors, draw_tape, draw_lamp, draw_chat
-local open_chat, open_machine, open_item, open_menu, open_chan, open_help, open_setup, open_guide, open_send, sync_input
+local draft, limit = "", 100              -- what you're typing, and how many enciphered letters fit
+local draw_chat, open_chat, open_item, open_menu, open_chan, open_help, open_setup, open_guide, sync_input
 
 local function clean(s, n)
   s = tostring(s or ""):gsub("[%c]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
   return s:sub(1, n)
 end
 
-local function toast(m)
-  toast_msg, toast_until = m, sys.millis() + 2500
-  if view == "machine" then draw_tape() elseif sys.toast then sys.toast(m) end
-end
+local function toast(m) if sys.toast then sys.toast(m) end end
 
 local function room()                                       -- enciphered letters that fit after "Name: "
   local nm = ""
@@ -264,32 +255,25 @@ local function room()                                       -- enciphered letter
   end
   return max(50, min(160, WIRE_MAX - #nm - 2) - OVERHEAD)
 end
-local limit = 100
 
 -- ---------- writing a message ----------
 local function random3()
   return letter(sys.random(0, 25)) .. letter(sys.random(0, 25)) .. letter(sys.random(0, 25))
 end
-local function type_char(ch)                                -- false: no room, nil: not on this machine
-  local s = letters_for(ch)
-  if not s then return nil end
-  if #job.cipher + #s > limit then return false end
-  local last
-  for i = 1, #s do
-    last = letter(encipher(num(s, i), job.pos))
-    job.cipher = job.cipher .. last
+local function as_letters(s)                                -- the text as the machine takes it
+  local out = ""
+  for ch in s:gmatch(".") do out = out .. (letters_for(ch) or "") end
+  return out
+end
+local function type_text(s)                                 -- adds to the draft; false: no room, nil: can't be sent
+  local n, all = #as_letters(draft), true
+  for ch in s:upper():gmatch(".") do
+    local l = letters_for(ch)
+    if not l then all = nil
+    elseif n + #l > limit then return false
+    elseif ch ~= " " or draft ~= "" then draft = draft .. ch; n = n + #l end
   end
-  job.text = job.text .. ch
-  return last
-end
-local function new_job(text)                                -- a fresh message key every time
-  job = { text = "", cipher = "", ground = random3(), key = random3() }
-  job.pos = place(job.key)
-  for ch in (text or ""):gmatch(".") do if type_char(ch) == false then break end end
-end
-local function retype(text)                                 -- same message key, other text
-  job.text, job.cipher, job.pos = "", "", place(job.key)
-  for ch in text:gmatch(".") do if type_char(ch) == false then break end end
+  return all
 end
 
 -- ---------- lines ----------
@@ -297,11 +281,12 @@ local function sig(body)                                    -- a check code, not
   local a, b = hash2(body)
   return string.format("%04x", (a ~ b) & 0xFFFF)
 end
-local function make_line()
+local function make_line(text)                              -- line, id, and the part the chat keeps
   me.n = (me.n + 1) % 4096
   store.set("n", tostring(me.n))
   local id = me.tag .. string.format("%03x", me.n)
-  local body = TAG .. id .. " " .. code .. " " .. job.ground .. " " .. run_text(job.key, place(job.ground)) .. " " .. job.cipher
+  local ground, key = random3(), random3()                  -- a fresh message key every time
+  local body = TAG .. id .. " " .. code .. " " .. ground .. " " .. run_text(key, place(ground)) .. " " .. run_text(as_letters(text), place(key))
   return body .. " ~" .. sig(body), id, body:sub(14)
 end
 local function parse_line(t)                                -- { id, w }, or nil and a reason
@@ -439,7 +424,6 @@ function app.on_message(m)
   if from == "" then from = "?" end
   add_chat({ id = p.id, ts = now_s(), from = from, w = p.w, new = true })
   if sys.beep then sys.beep() end
-  if view == "machine" then draw_title() end
   if view ~= "chat" then toast("Message from " .. from) end
 end
 
@@ -455,23 +439,7 @@ local function decipher_step()
   end
 end
 
--- ---------- the machine page ----------
-local ROWS = { "QWERTZUIO", "ASDFGHJK", "PYXCVBNML" }       -- the real lampboard
-local lamp_at, LD = {}, 20                                  -- letter -> { x, y }, and a lamp's size
-local RY, LY, TY = 26, 75, 146                              -- tops of the rotors, lamps and paper
-
-local function layout()
-  TY = H - 50
-  local row = (TY - LY) // 3
-  LD = min(row - 3, 26)
-  local pitch = W // 9.5
-  pitch = floor(pitch)
-  for r, s in ipairs(ROWS) do
-    local x0 = (W - (#s - 1) * pitch) // 2
-    for i = 1, #s do lamp_at[s:sub(i, i)] = { x0 + (i - 1) * pitch, LY + (r - 1) * row + row // 2 } end
-  end
-end
-
+-- ---------- drawing helpers ----------
 local function fit(s, w, size)                              -- the start of a text that fits
   if ui.text_w(s, size) <= w then return s end
   local lo, hi = 0, #s
@@ -482,7 +450,7 @@ local function fit(s, w, size)                              -- the start of a te
   return s:sub(1, lo) .. ".."
 end
 local function tail(s, w, size)                             -- the end of one
-  s = s:sub(-60)
+  s = s:sub(-70)
   while #s > 0 and ui.text_w(s, size) > w do s = s:sub(2) end
   return s
 end
@@ -497,115 +465,6 @@ local function draw_btns()
   end
 end
 local function button(t, x, y, w, h, fn) btns[#btns + 1] = { t = t, x = x, y = y, w = w, h = h, fn = fn } end
-
-draw_title = function()
-  cv:rect(0, 0, W, 24, PANEL)
-  cv:text(8, 2, "ENIGMA", GOLD, 16)
-  local n, s, col = count_new(), nil, GREY
-  if job.play then s, col = (job.play.me and "Yours" or "From " .. job.play.from), WHITE
-  elseif n > 0 then s, col = n .. " new in the chat", LAMP
-  elseif not chan then s, col = "No channel yet", LAMP
-  else s = "To " .. chan end
-  cv:text(84, 5, fit(s, W - 84 - 58, 12), col, 12)
-  draw_btns()
-end
-
-draw_rotors = function()
-  for i = 1, 3 do
-    local x, p = W // 2 + (i - 2) * 50, job.pos[i]
-    cv:rect(x - 20, RY, 40, 45, NICKEL, true, 5)
-    for k = 0, 4 do                                         -- the finger wheel's ridges turn with it
-      local y = RY + 4 + (k * 9 + p * 3) % 39
-      cv:line(x + 13, y, x + 19, y, 0x5A5E66, 2)
-    end
-    mid_text(x - 4, RY, letter((p - 1) % 26), 0x4A4D54, 12)
-    mid_text(x - 4, RY + 30, letter((p + 1) % 26), 0x4A4D54, 12)
-    cv:rect(x - 16, RY + 13, 24, 19, PAPER, true, 3)
-    mid_text(x - 4, RY + 13, letter(p), INK, 16)
-  end
-end
-
-local function draw_sides()                                 -- what's fitted, and the letters left
-  cv:rect(0, RY, W // 2 - 72, 46, BG)
-  cv:rect(W // 2 + 71, RY, W // 2 - 71, 46, BG)
-  cv:text(8, RY, "Setup " .. code, GOLD, 12)
-  cv:text(8, RY + 15, rotors_text(), GREY, 12)
-  local np = #setup.plugs > 0 and (#setup.plugs + 1) // 3 or 0
-  cv:text(8, RY + 30, setup.ref .. (np > 0 and "  " .. np .. " plugs" or ""), GREY, 12)
-  local x = W // 2 + 71 + (W // 2 - 71) // 2
-  if job.play then
-    mid_text(x, RY + 6, #job.cipher .. "/" .. #job.feed, PAPER, 14)
-    mid_text(x, RY + 26, "letters", GREY, 12)
-  else
-    local left = limit - #job.cipher
-    mid_text(x, RY + 2, tostring(left), left <= 10 and LAMP or PAPER, 16)
-    mid_text(x, RY + 20, left == 1 and "letter left" or "letters left", GREY, 12)
-    cv:rect(x - 32, RY + 38, 64, 4, PANEL, true, 2)
-    local w = 64 * #job.cipher // limit
-    if w > 0 then cv:rect(x - 32, RY + 38, w, 4, left <= 10 and LAMP or GOLD, true, 2) end
-  end
-end
-
-draw_lamp = function(l, on)
-  local p = lamp_at[l]
-  local r = LD // 2
-  if on then
-    cv:rect(p[1] - r, p[2] - r, LD, LD, LAMP, true, r)
-  else
-    cv:rect(p[1] - r, p[2] - r, LD, LD, 0x34343B, true, r)
-    cv:rect(p[1] - r + 1, p[2] - r + 1, LD - 2, LD - 2, 0x232328, true, r - 1)
-  end
-  mid_text(p[1], p[2] - 9, l, on and INK or 0xB9B4A2, 14)
-end
-local function light(l)
-  if lit == l and l then lit_ms = sys.millis(); return end
-  if lit then draw_lamp(lit, false) end
-  lit, lit_ms = l, sys.millis()
-  if l then draw_lamp(l, true) end
-end
-
-draw_tape = function()                                      -- the paper: clear text, enciphered text, a hint
-  cv:rect(0, TY, W, H - TY, BG)
-  cv:rect(4, TY - 1, W - 8, 34, PAPER, true, 3)
-  local clear, secret = job.text, groups(job.cipher)
-  if job.play then clear, secret = read_back(job.cipher), groups(job.feed:sub(1, #job.cipher)) end
-  if clear == "" and not job.play then cv:text(10, TY, "Type your message", 0x9B927A, 14)
-  else
-    local s = tail(clear, W - 28, 14)
-    cv:text(10, TY, s, INK, 14)
-    if not job.play then cv:rect(12 + ui.text_w(s, 14), TY + 3, 2, 12, REDINK) end
-  end
-  cv:text(10, TY + 17, tail(secret, W - 20, 12), REDINK, 12)
-  if toast_until > sys.millis() then cv:text(8, TY + 35, fit(toast_msg, W - 16, 12), LAMP, 12); return end
-  local hint
-  if job.play then hint = job.done and "OK or a tap: done" or "OK or a tap: skip to the end"
-  elseif TOUCH then hint = "Enter: send      Backspace: delete"
-  else hint = "OK: send    Left: delete    Down: chat" end
-  cv:text(8, TY + 35, fit(hint, W - 16, 12), GREY, 12)
-end
-
-draw_machine = function()
-  cv:fill(BG)
-  draw_title(); draw_rotors(); draw_sides()
-  lit = nil
-  for l in pairs(lamp_at) do draw_lamp(l, false) end
-  draw_tape()
-end
-local function after_letter(l) draw_rotors(); draw_sides(); light(l); draw_tape() end
-
-local function press(ch)
-  local l = type_char(ch:upper())
-  if l == nil then toast("The machine has no key for that"); return end
-  if l == false then toast("Full: one mesh message holds " .. limit .. " letters"); return end
-  toast_until = 0
-  after_letter(l)
-end
-local function backspace()
-  if job.text == "" then open_chat(); return end
-  retype(job.text:sub(1, -2))
-  toast_until = 0
-  after_letter(nil)
-end
 
 -- ---------- screens: one canvas and one list, made once (the firmware never frees a canvas early) ----------
 local function heading(t, sub)
@@ -655,17 +514,16 @@ local function wrap(text, x, y, w, size, col, bottom)
   end
   return y
 end
--- a message must be readable in full: a long one gets smaller letters, then the third row's room too
-local function text_room(s)
-  if 46 + #wrap_lines(s, W - 20, 14) * line_h(14) <= list_top(3) then return 14, 3 end
-  return 12, 46 + #wrap_lines(s, W - 20, 12) * line_h(12) <= list_top(3) and 3 or 2
-end
-
 -- ---------- the chat page ----------
-local HEAD_H, FOOT_H = 24, 26
-local function layout_msg(e)
-  if not e.lines then e.lines = wrap_lines(e.text or groups(e.w:sub(13)), W - 48, 14) end
-  return 16 + #e.lines * 17 + 5
+local HEAD_H, FOOT_H = 24, 28
+local function layout_msg(e)                                -- one line as received, then what it says
+  if not e.lines then
+    local w, s = W - 48, e.text or e.w:sub(1, 3) ~= code and "Needs setup " .. e.w:sub(1, 3) .. ", yours is " .. code or "..."
+    e.raw = fit(groups(e.w:sub(13)), w, 12)                 -- the whole of it is a tap away
+    e.size, e.lines = 14, wrap_lines(s, w, 14)
+    if #e.lines > 5 then e.size, e.lines = 12, wrap_lines(s, w, 12) end   -- so the longest fits the M9's page
+  end
+  return 32 + #e.lines * (e.size == 14 and 17 or 15) + 4
 end
 local function rows_shown()                                 -- the first message that still fits above `bot`
   local space, first = H - HEAD_H - FOOT_H - 4, bot
@@ -681,8 +539,27 @@ local function empty_text()
   if not (mesh and mesh.send) then return { "Can't run here", "This firmware can't let apps hear or send." } end
   if not chan then return { "Welcome to Enigma", "A cipher machine for your private channel.",
     (TOUCH and "Tap here" or "Press OK") .. " to pick the channel.", "Then Menu > Machine setup: same key word for all." } end
-  return { "Listening on " .. chan, "Nothing yet. Just start typing to write.", heard and "" or "Hearing nothing? Turn on Read channel messages:",
+  return { "Listening on " .. chan, "Nothing yet. Just start typing.", heard and "" or "Hearing nothing? Turn on Read channel messages:",
     heard and "" or "Settings > App permissions > Enigma." }
+end
+
+local function draw_foot()                                  -- the box you type in
+  cv:rect(0, H - FOOT_H, W, FOOT_H, PANEL)
+  local x, y, w = 4, H - FOOT_H + 3, TOUCH and W - 62 or W - 8
+  cv:rect(x, y, w, 22, OTHER, true, 6)
+  cv:rect(x, y, w, 22, 0x46515F, false, 6)
+  if draft == "" then
+    local s = TOUCH and "Type a message" or sel and "OK: open   Right: menu" or "Type a message   Right: menu"
+    cv:text(x + 8, y + 3, fit(s, w - 16, 12), GREY, 12)
+  else
+    local left = limit - #as_letters(draft)
+    local n = tostring(left)
+    local nw = ui.text_w(n, 12)
+    local s = tail(draft, w - nw - 26, 14)
+    cv:text(x + 8, y + 2, s, WHITE, 14)
+    cv:rect(x + 10 + ui.text_w(s:gsub(" $", "."), 14), y + 4, 2, 14, CYAN)
+    cv:text(x + w - nw - 7, y + 3, n, left <= 10 and GOLD or GREY, 12)
+  end
 end
 
 draw_chat = function()
@@ -704,94 +581,64 @@ draw_chat = function()
       y = y - h - 4
       e.y, e.hgt = y, h
       cv:rect(x, y, w, h, e.me and MINE or OTHER, true, 6)
-      if not e.text then cv:rect(x, y, 3, h, GOLD) end
       if i == sel then cv:rect(x, y, w, h, WHITE, false, 6) end
-      local s = e.failed and "not sent" or e.wait and "sending..." or not e.text and e.w:sub(1, 3) ~= code and "needs setup " .. e.w:sub(1, 3) or clock(e.ts)
+      local s = e.failed and "not sent" or e.wait and "sending..." or clock(e.ts)
       local sw = ui.text_w(s, 12)
       local a = hash2(e.from)
       cv:text(x + 8, y + 1, fit(e.me and "Me" or e.from, w - sw - 26, 12), e.me and CYAN or PALETTE[a % #PALETTE + 1], 12)
-      cv:text(x + w - sw - 7, y + 1, s, e.failed and WARN or (e.wait or not e.text) and GOLD or GREY, 12)
-      for k, l in ipairs(e.lines) do cv:text(x + 8, y + 16 + (k - 1) * 17, l, e.text and WHITE or GREY, 14) end
+      cv:text(x + w - sw - 7, y + 1, s, e.failed and WARN or e.wait and GOLD or GREY, 12)
+      cv:text(x + 8, y + 16, e.raw, GREY, 12)
+      local lh = e.size == 14 and 17 or 15
+      for k, l in ipairs(e.lines) do cv:text(x + 8, y + 32 + (k - 1) * lh, l, e.text and WHITE or GOLD, e.size) end
       if e.new then e.new = nil; dirty_file = true end      -- it's been on the screen
     end
   end
   -- header and footer go on top, over a bubble that sticks out
   cv:rect(0, 0, W, HEAD_H, PANEL)
-  cv:text(8, 3, fit((chan or "no channel") .. "  " .. code, W - 66, 14), WHITE, 14)
-  cv:rect(0, H - FOOT_H, W, FOOT_H, PANEL)
   local below = #chat - bot
-  local s = #outbox > 0 and (#outbox > 1 and "Sending " .. #outbox .. "..." or "Sending...") or below > 0 and below .. " newer below"
-    or not TOUCH and (sel and "OK: open   Up/Down: pick   Right: menu" or "OK: write   Up/Down: pick   Right: menu") or ""
-  cv:text(TOUCH and 62 or 8, H - FOOT_H + 6, fit(s, TOUCH and W - 130 or W - 16, 12), #outbox > 0 and GOLD or GREY, 12)
+  local s = below > 0 and below .. " newer" or ""
+  local sw = ui.text_w(s, 12)
+  cv:text(8, 3, fit((chan or "no channel") .. "  " .. code, W - 74 - sw, 14), WHITE, 14)
+  cv:text(W - 58 - sw, 5, s, GOLD, 12)
+  draw_foot()
   draw_btns()
 end
 
+local function typed(s)                                     -- true if all of it went in
+  local r = type_text(s)
+  if r == nil then toast("Enigma has no letter for that")
+  elseif r == false then toast("Full: one mesh message holds " .. limit .. " letters") end
+  return r
+end
+local function type_box()                                   -- the firmware's typing window
+  ui.input("Message", draft, function(s)
+    if not s then return end
+    draft = ""
+    typed(clean(s, 200))
+    dirty = true
+  end, limit)
+end
+
+local function send()
+  if draft:gsub(" ", "") == "" then draft = ""; dirty = true; return end
+  if not chan then open_chan(open_chat); return end
+  if #outbox >= 3 then toast("Still sending: try again in a moment"); return end
+  local text = draft:gsub(" +$", "")
+  local line, id, w = make_line(text)
+  local m = { id = id, ts = now_s(), from = "me", w = w, text = text, me = true, wait = true }
+  add_chat(m)                                               -- its id counts as seen: our own echo isn't shown twice
+  outbox[#outbox + 1] = { line = line, m = m }
+  draft, sel = "", nil
+end
+
 open_chat = function(keep)                                  -- keep: stay at the message you were on
-  if job.play then new_job(app.draft); app.draft = nil end  -- back to what you were writing
+  limit = room()
   new_screen("chat")
   if not keep then bot, sel = #chat, nil end
   dirty = true
   button("Menu", W - 50, 2, 46, 20, function() open_menu() end)
-  if TOUCH then
-    button("Setup", 6, H - FOOT_H + 3, 50, 20, function() open_setup(open_chat) end)
-    button("Write", W - 56, H - FOOT_H + 3, 50, 20, function() open_machine() end)
-  end
+  if TOUCH then button("Send", W - 54, H - FOOT_H + 3, 50, 22, send) end
   sync_input()
-end
-
-open_machine = function()
-  if job.play then new_job(app.draft); app.draft = nil end
-  limit = room()
-  new_screen("machine")
-  button("Chat", W - 50, 2, 46, 20, function() open_chat() end)
-  draw_machine()
-  sync_input()
-end
-
-open_send = function()
-  new_screen("send")
-  heading(chan and ("Send to " .. chan .. "?") or "Send?", #job.cipher .. " of " .. limit .. " letters, setup " .. code)
-  local size, rows = text_room(job.text)
-  local bottom = list_top(rows)
-  local y = wrap(job.text, 10, 46, W - 20, size, PAPER, bottom)
-  wrap(groups(job.cipher), 10, y + 1, W - 20, 12, GOLD, bottom)
-  make_list(rows)
-  list:add(chan and "Yes, send it" or "Pick a group channel first", function()
-    if not chan then open_chan(open_send); return end
-    if #outbox >= 3 then toast("Still sending: try again in a moment"); return end
-    local line, id, w = make_line()
-    local m = { id = id, ts = now_s(), from = "me", w = w, text = job.text, me = true, wait = true }
-    add_chat(m)                                             -- its id counts as seen: our own echo isn't shown twice
-    outbox[#outbox + 1] = { line = line, m = m }
-    new_job()
-    open_chat()
-  end)
-  list:add("Keep typing", function() open_machine() end)
-  if rows == 3 then list:add("Clear it", function() new_job(); open_machine() end) end
-  sync_input()
-end
-
-local function play(e)                                      -- the machine types a message out
-  if not job.play then app.draft = job.text end
-  local key = run_text(e.w:sub(9, 11), place(e.w:sub(5, 7)))
-  job = { play = e, feed = e.w:sub(13), cipher = "", text = "", pos = place(key) }
-  toast_until = 0
-  new_screen("machine")
-  button("Chat", W - 50, 2, 46, 20, function() open_chat(true) end)
-  draw_machine()
-  sync_input()
-end
-local function play_step(n)                                 -- job.cipher holds the letters that came out
-  local l
-  for _ = 1, n do
-    if #job.cipher >= #job.feed then break end
-    l = letter(encipher(num(job.feed, #job.cipher + 1), job.pos))
-    job.cipher = job.cipher .. l
-  end
-  if #job.cipher >= #job.feed and not job.done then
-    job.done = true
-  end
-  after_letter(l)
 end
 
 open_item = function(id)
@@ -800,13 +647,14 @@ open_item = function(id)
   new_screen("item")
   local need = e.w:sub(1, 3)
   heading(e.me and "Your message" or "From " .. e.from, e.failed and "Never sent"
-    or need == code and "As it went over the air:" or "Made with setup " .. need .. ", yours is " .. code)
-  local bottom = list_top(3)
-  wrap(groups(e.w:sub(13)), 10, 46, W - 20, 12, GOLD, bottom)   -- the chat shows the text in full
-  make_list(3)
-  if e.failed then list:add("Write it again", function() new_job(e.text); open_machine() end)
-  elseif need == code then list:add("Watch the machine decipher it", function() play(e) end)
-  else list:add("Machine setup >", function() open_setup(function() open_item(id) end) end) end
+    or need == code and "As it went over the air, and deciphered:" or "Made with setup " .. need .. ", yours is " .. code)
+  local rows = (e.failed or need ~= code) and 3 or 2
+  local bottom = list_top(rows)
+  local y = wrap(groups(e.w:sub(13)), 10, 46, W - 20, 12, GREY, bottom)
+  if e.text then wrap(e.text, 10, y + 2, W - 20, 12, WHITE, bottom) end
+  make_list(rows)
+  if e.failed then list:add("Write it again", function() draft = e.text; open_chat() end)
+  elseif need ~= code then list:add("Machine setup >", function() open_setup(function() open_item(id) end) end) end
   list:add("< Back to the chat", function() open_chat(true) end)
   list:add("Delete", function()
     if e.wait then toast("Still sending: try again in a moment"); return end
@@ -836,7 +684,7 @@ open_setup = function(back)
   local function changed()
     build()
     store.set("setup", setup_text())
-    if not job.play then retype(job.text) end
+    for _, e in ipairs(chat) do e.lines = nil end           -- "needs setup" may have changed
     open_setup(back)
   end
   list:add("Set everything from a key word", function()
@@ -889,7 +737,6 @@ open_menu = function()
   new_screen("menu")
   heading("Menu", chan and ("Group channel: " .. chan) or "No group channel yet")
   make_list()
-  list:add("Write a message", function() open_machine() end)
   list:add("Channel: " .. (chan or "(pick one)"), function() open_chan() end)
   list:add("Machine setup: " .. code, function() open_setup() end)
   list:add("Help", function() open_help() end)
@@ -960,7 +807,7 @@ end
 
 local HELP = {                            -- six lines is all the M9's page holds
   "Machine setup: all of you use the same key word.",
-  "Just start typing in the chat; OK sends it.",
+  "Just type; OK sends. Top line: as received.",
   "Figures, X, Q and signs use two letters.",
   "It hears the group only while it's open.",
   "Just for fun: Enigma was broken long ago. The private channel is what keeps this secret.",
@@ -1005,17 +852,16 @@ function app.on_open(w, h)
   settle_channel()
   load_chat()
   limit = room()
-  layout()
-  new_job(tostring(store.get("draft", "")):match("^d:(.*)$"))
+  type_text(tostring(store.get("draft", "")):match("^d:(.*)$") or "")
   open_chat()
-  wada.timer.every(100)
+  wada.timer.every(250)
 end
 
-local function done_or_send()                               -- OK on the machine page
-  if job.play then
-    if job.done then open_chat(true) else play_step(500) end
-  elseif job.text == "" then toast("Type a message first")
-  else open_send() end
+local function ok_pressed()
+  if draft ~= "" then send()
+  elseif not chan then open_chan(open_chat)
+  elseif sel then open_item(chat[sel].id)
+  else type_box() end
 end
 
 local frame = 0
@@ -1023,22 +869,12 @@ function app.on_tick()
   tap_tick(view)
   frame = frame + 1
   local now = sys.millis()
-  if pending_ok then
-    pending_ok = false
-    if view == "machine" then done_or_send()
-    elseif view == "chat" then
-      if not chan then open_chan(open_chat) elseif sel then open_item(chat[sel].id) else open_machine() end
-    end
-  end
+  if pending_ok then pending_ok = false; if view == "chat" then ok_pressed() end end
   pump_outbox(now)
   save_files()
-  if frame % 20 == 1 then publish() end
+  if frame % 8 == 1 then publish() end
   decipher_step()
   if view == "chat" and dirty then dirty = false; draw_chat() end
-  if view ~= "machine" then return end
-  if job.play and not job.done then play_step(1)
-  elseif lit and now - lit_ms > 500 then light(nil) end
-  if toast_until > 0 and now >= toast_until then toast_until = 0; draw_tape() end
 end
 
 local function pick(d)                                      -- the next message up or down; past the newest: none
@@ -1049,7 +885,7 @@ local function pick(d)                                      -- the next message 
   dirty = true
 end
 local function handle_input(ev)
-  if tap_input(ev, view) or (view ~= "machine" and view ~= "chat") then return end
+  if tap_input(ev, view) or view ~= "chat" then return end
   local k = ev.type == "key" and ev.key or nil
   -- OK on a d-pad board arrives as down, up and "enter": count it once, and act on the next tick so
   -- the rest of the press can't pick a row on the next screen
@@ -1059,28 +895,22 @@ local function handle_input(ev)
     return
   end
   local d = ev.type == "swipe" and ev.dir or (k == "up" or k == "down" or k == "left" or k == "right") and k or nil
-  if view == "chat" then
-    if d == "up" then pick(-1) elseif d == "down" then pick(1)
-    elseif d == "right" and not TOUCH then open_menu()
-    elseif d == "left" and not TOUCH then open_machine()
-    elseif k and k ~= " " and #k == 1 and chan and letters_for(k:upper()) then open_machine(); ok_ms = -1e9; press(k) end   -- just start typing
-    return
+  if d == "up" then pick(-1) elseif d == "down" then pick(1)
+  elseif d == "right" and not TOUCH then open_menu()
+  elseif k == "backspace" or (d == "left" and not TOUCH) then
+    if draft ~= "" then draft = draft:sub(1, -2); draw_foot(); draw_btns() end
+  elseif k and #k == 1 then
+    ok_ms = -1e9                                            -- Enter counts straight after typing
+    if sel or bot < #chat then sel, bot, dirty = nil, #chat, true end
+    typed(k); draw_foot(); draw_btns()                      -- at once, not on the next tick
   end
-  if d then
-    if TOUCH then return end                                -- a trackball is too easy to nudge while typing
-    if d == "up" or d == "down" then open_chat(job.play ~= nil) elseif d == "left" and not job.play then backspace() end
-    return
-  end
-  if not k then return end
-  if job.play then if k == "backspace" then open_chat(true) end
-  elseif k == "backspace" then backspace() elseif #k == 1 then press(k) end
 end
 app.on_input = handle_input
 
 -- With no touch screen the firmware walks its cursor over lists only while the app has no on_input.
 sync_input = function()
   if TOUCH then return end
-  local want = (view == "machine" or view == "chat") and handle_input or nil
+  local want = view == "chat" and handle_input or nil
   if app.on_input ~= want then app.on_input = want end
 end
 
@@ -1089,8 +919,8 @@ function app.on_tap(ev)
     if ev.x >= b.x - 3 and ev.x <= b.x + b.w + 3 and ev.y >= b.y - 4 and ev.y <= b.y + b.h + 4 then b.fn(); return end
   end
   if view == "chat" then
-    if ev.y < HEAD_H then return end
-    if ev.y > H - FOOT_H then bot, sel, dirty = #chat, nil, true; return end
+    if ev.y > H - FOOT_H then type_box(); return end
+    if ev.y < HEAD_H then bot, sel, dirty = #chat, nil, true; return end
     if #chat == 0 then if not chan then open_chan(open_chat) end return end
     for i = bot, top_vis, -1 do
       local e = chat[i]
@@ -1098,17 +928,10 @@ function app.on_tap(ev)
     end
     return
   end
-  if view ~= "machine" or ev.y < 24 then return end
-  if job.play or ev.y >= TY then done_or_send(); return end
-  if ev.y < LY then if ev.x < W // 2 - 72 then open_setup(open_machine) end; return end
-  for l, p in pairs(lamp_at) do
-    if math.abs(ev.x - p[1]) <= 16 and math.abs(ev.y - p[2]) <= LD // 2 + 1 then press(l); return end
-  end
 end
 
 function app.on_close()
-  local t = job.play and app.draft or job.text
-  store.set("draft", t and t ~= "" and "d:" .. t or nil)
+  store.set("draft", draft ~= "" and "d:" .. draft or nil)
   if dirty_file and fs and fs.write then fs.write(CHAT_FILE, chat_text()) end
 end
 

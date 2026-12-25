@@ -23,7 +23,7 @@ The **SDK help** tab lists the calls you can use, and the editor suggests them a
 
 These work with any app:
 
-- **Device:** a T-Deck (touch, trackball and keyboard) or a ThinkNode M9 (no touch, on-screen buttons), each on beta_112 or newer firmware.
+- **Device:** a T-Deck or a ThinkNode M9, with a button to swap between them, each on beta_112 or newer firmware. Your app runs on the screen of the device's picture and the keys work: letters, sym and shift, the T-Deck's touchscreen and trackball (drag it to roll, click to press), and the M9's d-pad and function keys. Your computer's keyboard works too. As on a real M9, OK is the ↵ key: apps never see the middle of the d-pad.
 - **Traffic:** packets and channel chat at any rate, bursts, long routes, and custom packets with your own signal and path.
 - **Messages:** your own channel names, and any message from anyone by any route, once or repeating. Also the read and send permissions, and the radio's sending limits.
 - **GPS:** walk, travel or jump anywhere, change the satellites, lose the fix, or make the position wander.
@@ -88,7 +88,7 @@ Then open <http://127.0.0.1:8777/>. Any other `.lua` file you put in `apps/` sho
 | `meshturf` | Channel messaging on a private channel, signed messages, anti-cheat, sending zones and answering asks |
 | `meshpet` | Reading received packets, an animated canvas, careful store writes |
 | `sharecal` | Calendar plus single events sent over a private channel, landing in an Inbox to add or reject |
-| `enigma` | An Enigma cipher machine with a chat, for a private channel. For fun: Enigma was broken long ago |
+| `enigma` | A chat for a private channel, enciphered on an Enigma machine: each message as received, then deciphered. For fun: Enigma was broken long ago |
 | `meshlog` | A ham radio log book: contacts confirmed both ways over a channel, one canvas for the whole app, a coloured grid map |
 
 All of the complete apps except Enigma are submitted to the WADAMESH Store. The `.json` beside each `.lua` is its Store manifest.
@@ -100,3 +100,5 @@ There's no ongoing maintenance planned for this emulator or the example apps. Yo
 ## Licence
 
 GPL-3.0-or-later, the same as WADAMESH. See [LICENSE](LICENSE).
+
+The device drawings in `emulator/devices/` are by the Meshtastic project's contributors, from its [web flasher](https://github.com/meshtastic/web-flasher), under GPL-3.0. Product names and logos belong to their owners, who aren't involved in this project.

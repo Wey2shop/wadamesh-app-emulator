@@ -53,25 +53,25 @@
 
 <section class="sim" aria-label="Device">
   <div class="bar">
-    <select id="mode" aria-label="Device">
-      <option value="tdeck">T-Deck, beta_113 or newer</option><option value="tdeck112">T-Deck, beta_112</option>
-      <option value="m9">ThinkNode M9, beta_113 or newer</option><option value="m9112">ThinkNode M9, beta_112</option>
-    </select>
+    <div class="swap" role="group" aria-label="Device"><button data-dev="tdeck">T-Deck</button><button data-dev="m9">ThinkNode M9</button></div>
+    <select id="fw" aria-label="Firmware"><option value="">beta_113 or newer</option><option value="112">beta_112</option></select>
+    <select id="mode" hidden><option>tdeck</option><option>tdeck112</option><option>m9</option><option>m9112</option></select>
     <button id="toggleOpen">Close app</button>
     <button id="resetData" title="Forget everything this app has saved, and run it again">Clear saved data</button>
   </div>
+  <div class="bench">
   <div class="device">
-    <div class="glass"><canvas id="screen" width="640" height="480" tabindex="0" aria-label="Device screen"></canvas>
-      <form id="ask" hidden><label id="askTitle" for="askText"></label><input id="askText" autocomplete="off"><div><button type="button" id="askNo">Cancel</button><button class="primary">OK</button></div></form></div>
-    <div class="m9pad">
-      <div class="m9side"><button data-m9="back">Back</button><button data-m9="map">▲ MAP</button><div class="cap">Both close the app, as on the device</div></div>
-      <div class="dpad"><span></span><button data-m9="up" aria-label="Up">▲</button><span></span>
-        <button data-m9="left" aria-label="Left">◀</button><button data-m9="ok" class="ok">OK</button><button data-m9="right" aria-label="Right">▶</button>
-        <span></span><button data-m9="down" aria-label="Down">▼</button><span></span></div>
+    <div class="unit" id="unit"><img id="art" src="devices/tdeck.svg" alt="" draggable="false">
+      <div class="glass" id="glass"><canvas id="screen" width="640" height="480" tabindex="0" aria-label="Device screen"></canvas>
+        <form id="ask" hidden><label id="askTitle" for="askText"></label><input id="askText" autocomplete="off"><div><button type="button" id="askNo">Cancel</button><button class="primary">OK</button></div></form></div>
+      <div id="keypad" role="group" aria-label="Device keys"></div>
     </div>
-    <div class="keys" id="keysHelp"></div>
+    <div class="keys" id="keysHelp">Starting…</div>
+    <script>/* the right device straight away; emu.js takes over once it has loaded */
+      try { if ((localStorage.getItem('wada-emu:set:mode') || '').startsWith('m9')) { document.body.classList.add('m9'); document.getElementById('art').src = 'devices/thinknode_m9.svg'; } } catch {}</script>
   </div>
 
+  <div class="panel">
   <div class="tabs tools" role="tablist">
     <button role="tab" data-tool="traffic" aria-selected="true">Traffic</button><button role="tab" data-tool="messages" aria-selected="false">Messages</button>
     <button role="tab" data-tool="gps" aria-selected="false">GPS</button><button role="tab" data-tool="nodes" aria-selected="false">Nodes</button>
@@ -138,6 +138,7 @@
     <h3>How hard the app is working</h3><div class="meter"><div id="budget"></div></div><div class="stat" id="stats"></div>
     <h3>What the app has saved</h3><pre id="saved" tabindex="0"></pre>
   </div>
+  </div></div>
 </section>
 </main>
 
