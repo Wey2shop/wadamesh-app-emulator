@@ -110,6 +110,8 @@ async function pick(app, opts = {}) {
   if (turn !== picks) return;
   id = app; put('last', app); fillApps(); show(tab === 'help' ? 'app' : tab);
   $('del').disabled = !isMine(app); $('revert').disabled = isMine(app);
+  const f = files[app].app;                          // a template opens at the part to change, below its UI kit
+  if (!f.seen) { f.seen = true; const at = f.doc.getValue().split('\n').indexOf('-- YOUR APP'); if (at > 0) { f.doc.setCursor(at, 0); if (tab === 'app') cm.scrollTo(0, cm.heightAtLine(at, 'local') - 8); } }
   const url = new URL(location.href); url.searchParams.set('app', app); history.replaceState(null, '', url);
   if (opts.start !== false) run();
 }
@@ -193,7 +195,12 @@ const taken = i => isMine(i) || demos.some(d => d.id === i);
 function addMine(i, src, sim) { mine.push(i); put('mine', JSON.stringify(mine)); put('app:' + i, src); if (sim) put('sim:' + i, sim); delete files[i]; return pick(i); }
 $('newApp').onclick = () => {
   const s = $('newFrom'); s.textContent = ''; s.add(new Option('A simple starter', ''));
-  for (const i of [...mine, ...demos.map(d => d.id)]) s.add(new Option(`A copy of ${i}`, i));
+  const groups = {}, add = (g, i, name) => { if (!groups[g]) { groups[g] = document.createElement('optgroup'); groups[g].label = g; s.appendChild(groups[g]); } groups[g].appendChild(new Option(name, i)); };
+  const isTemplate = d => d.id.startsWith('tpl_');
+  for (const d of demos.filter(isTemplate)) add(d.group, d.id, d.name);
+  for (const m of mine) add('A copy of one of my apps', m, m);
+  for (const d of demos) if (!isTemplate(d)) add('A copy of: ' + d.group, d.id, d.name);
+  s.value = demos.some(d => d.id === id && isTemplate(d)) ? id : '';       // looking at a template: start from that one
   $('newId').value = ''; $('newErr').textContent = ''; $('newDlg').showModal(); $('newId').focus();
 };
 $('newOk').onclick = async e => {

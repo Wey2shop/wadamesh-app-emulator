@@ -10,10 +10,11 @@ Write a [WADAMESH](https://github.com/ALLFATHER-BV/wadamesh) Lua app on the left
 
 ## Writing an app
 
-1. Pick a demo from the list, or press **New app**.
-2. Change the code. With **Live** ticked, the app restarts about a second after you stop typing, as long as the code has no mistakes in it. Otherwise press **Run** (Ctrl+Enter).
-3. Mistakes show under the code with their line number. Click one to go there.
-4. Press **Download** and copy the `.lua` file to your device's apps folder. **More** has the small `.json` manifest that goes with it.
+1. New to this? Work through the eight short **tutorials** at the top of the list. Each ends with things to try.
+2. To build something, press **New app** and start from a **template**: the menus, buttons and saving are already made.
+3. Change the code. With **Live** ticked, the app restarts about a second after you stop typing, as long as the code has no mistakes in it. Otherwise press **Run** (Ctrl+Enter).
+4. Mistakes show under the code with their line number. Click one to go there.
+5. Press **Download** and copy the `.lua` file to your device's apps folder. **More** has the small `.json` manifest that goes with it.
 
 **Your code stays in your browser.** Nothing you write or open is uploaded. It's kept between visits, but clearing your browser's data deletes it, so download anything you want to keep.
 
@@ -23,7 +24,7 @@ The **SDK help** tab lists the calls you can use, and the editor suggests them a
 
 These work with any app:
 
-- **Device:** a T-Deck or a ThinkNode M9, with a button to swap between them, each on beta_112 or newer firmware. Your app runs on the screen of the device's picture and the keys work: letters, sym and shift, the T-Deck's touchscreen and trackball (drag it to roll, click to press), and the M9's d-pad and function keys. Your computer's keyboard works too. As on a real M9, OK is the ↵ key: apps never see the middle of the d-pad.
+- **Device:** a T-Deck or a ThinkNode M9, with a button to swap between them, each on beta_112 or newer firmware. Your app runs on the screen of the device's picture and the keys work: letters, sym and shift, the T-Deck's touchscreen and trackball (drag it to roll, click to press), and the M9's d-pad and function keys. Your computer's keyboard works too. On the M9, both the ↵ key and the middle of the d-pad press OK.
 - **Traffic:** packets and channel chat at any rate, bursts, long routes, and custom packets with your own signal and path.
 - **Messages:** your own channel names, and any message from anyone by any route, once or repeating. Also the read and send permissions, and the radio's sending limits.
 - **GPS:** walk, travel or jump anywhere, change the satellites, lose the fix, or make the position wander.
@@ -73,7 +74,47 @@ python -m http.server 8777 --bind 127.0.0.1
 
 Then open <http://127.0.0.1:8777/>. Any other `.lua` file you put in `apps/` shows up in the list too. `127.0.0.1` means only your own computer can reach it.
 
-## Apps
+## Tutorials
+
+| Tutorial | What it shows |
+|---|---|
+| [`tut_1_hello`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tut_1_hello) | Text, a button, and something that changes |
+| [`tut_2_keys`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tut_2_keys) | Keys, the trackball or d-pad, and touch |
+| [`tut_3_draw`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tut_3_draw) | Drawing on a canvas: boxes, lines, circles, a graph |
+| [`tut_4_time`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tut_4_time) | A clock, movement, and doing something later |
+| [`tut_5_save`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tut_5_save) | Remembering things with `wada.store` and `wada.fs` |
+| [`tut_6_pages`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tut_6_pages) | Pages and menus from one list |
+| [`tut_7_receive`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tut_7_receive) | Hearing messages and packets |
+| [`tut_8_send`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tut_8_send) | Sending on a private channel, and the radio's limits |
+
+## Templates
+
+Complete small apps to build on. Open one and press **New app** to make your own copy.
+
+| Template | What it shows |
+|---|---|
+| [`tpl_app`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tpl_app) | Home page, Menu, Settings, Help and an "are you sure?" page. Start here for most apps |
+| [`tpl_records`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tpl_records) | A list of things to add, open, change and delete, kept in a file |
+| [`tpl_chat`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tpl_chat) | A chat on a private channel: bubbles, typing, a sending queue and history |
+| [`tpl_controls`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tpl_controls) | Switch, slider, number, choice, text, progress and button on one page |
+| [`tpl_tiles`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tpl_tiles) | A home page of picture tiles with number badges |
+| [`tpl_dashboard`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tpl_dashboard) | Live numbers on tabs, bars, a graph and the home screen widget |
+| [`tpl_map`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tpl_map) | A map with places to save, name and find again |
+| [`tpl_game`](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=tpl_game) | Title page, playing, pause, game over, levels and best score |
+
+Each has the same **UI kit** at the top and a **YOUR APP** part below it. You only need to change the second part. The kit handles touch on the T-Deck and keys on the ThinkNode M9, both firmwares, one reused canvas and list, and saving no faster than the device allows. The notes at the top of the kit list what it can do:
+
+```lua
+open_menu = function()
+  show{ title = "Menu", rows = {
+    { "Settings >", open_settings },
+    { "Delete all", function() confirm("Delete all?", "This can't be undone.", "Yes, delete", delete_all, open_menu) end },
+    { "< Back", open_home },
+  } }
+end
+```
+
+## Demos and complete apps
 
 | App | What it shows |
 |---|---|
@@ -81,6 +122,10 @@ Then open <http://127.0.0.1:8777/>. Any other `.lua` file you put in `apps/` sho
 | `demo_radar` | GPS, contacts, distance and drawing on a canvas |
 | `demo_snake` | A game loop, keys and swipes, and a saved best score |
 | `demo_traffic` | Received packets, a chart and the home screen widget |
+| `demo_compass` | GPS, contacts and direction: an arrow to any node |
+| `demo_pixels` | A cursor for keys and touch, and a drawing kept in a file |
+| `demo_timer` | A countdown with a ring that empties, and beeps |
+| `demo_quiz` | Questions with answers in a list, and a saved best run |
 | `hello_caps` | The smallest example: board capabilities and live radio stats |
 | `calendar` | Canvas drawing, lists, notes kept with `wada.fs`, the widget |
 | `period` | A month page built on Calendar, with a widget countdown and a settings menu |
@@ -88,7 +133,7 @@ Then open <http://127.0.0.1:8777/>. Any other `.lua` file you put in `apps/` sho
 | `meshturf` | Channel messaging on a private channel, signed messages, anti-cheat, sending zones and answering asks |
 | `meshpet` | Reading received packets, an animated canvas, careful store writes |
 | `sharecal` | Calendar plus single events sent over a private channel, landing in an Inbox to add or reject |
-| `enigma` | A chat for a private channel, enciphered on an Enigma machine: each message as received, then deciphered. For fun: Enigma was broken long ago |
+| `enigma` | A chat for a private channel, enciphered on an Enigma machine: each message as received, then deciphered. [Open it](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=enigma). For fun: Enigma was broken long ago |
 | `meshlog` | A ham radio log book: contacts confirmed both ways over a channel, one canvas for the whole app, a coloured grid map |
 
 All of the complete apps except Enigma are submitted to the WADAMESH Store. The `.json` beside each `.lua` is its Store manifest.

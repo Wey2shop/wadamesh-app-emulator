@@ -404,6 +404,7 @@ const L = name => (...a) => {
 // ---------- app and script lifecycle ----------
 window.noTouch = false;
 export const isOpen = () => appOpen;
+export const focusIndex = () => focusI;                             // the M9 cursor's place, for tests
 export const check = (name, src) => L('__check')(name, src);        // the compile error, or undefined
 export function runApp(id, src) {
   if (appOpen) closeApp(false, true);
@@ -660,7 +661,7 @@ function deviceKey(k) {
     if (asking && a === 'back') return answer(null);
     if (appOpen) { log(`M9 ${M9_OWN[a][0]} key: the firmware closes the app${M9_OWN[a][1]}`); closeApp(); }
   }
-  else if (a === 'centre') note('Not OK: apps never see this button. OK is the ↵ key');
+  else if (a === 'centre') press('Enter');                      // here it does the same as the ↵ key
   else if (a === 'ctrl') note('Opens the Control Center on the device');
   else if (a === 'none') note('The firmware gives this key no job');
   else press(ARROW[a] || a);
@@ -771,7 +772,7 @@ export function applyMode() {
   document.body.classList.toggle('m9', window.noTouch); drawDevice();
   document.querySelectorAll('.swap [data-dev]').forEach(b => b.setAttribute('aria-pressed', b.dataset.dev === (window.noTouch ? 'm9' : 'tdeck')));
   $('fw').value = $('mode').value.endsWith('112') ? '112' : '';
-  $('keysHelp').textContent = window.noTouch ? 'Press the keys, or use your own keyboard: arrows = d-pad, Enter = OK (the ↵ key), Esc = Back.'
+  $('keysHelp').textContent = window.noTouch ? 'Press the keys, or use your own keyboard: arrows = d-pad, Enter = OK (the ↵ key or the middle of the d-pad), Esc = Back.'
     : 'Tap the screen, press the keys, drag the trackball. Or use your own keyboard: arrows = trackball, Esc = close.';
 }
 function setMode(dev, fw) { $('mode').value = dev + fw; $('mode').dispatchEvent(new Event('change')); }

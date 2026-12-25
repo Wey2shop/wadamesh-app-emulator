@@ -35,7 +35,7 @@ export const DEVICES = {
       act(293, 404, 46, 42, 'back', 'Back'), act(293, 457, 46, 44, 'advert', 'Advert. Hold: GPS on or off'), act(348, 428, 48, 50, 'map', 'Map'),
       act(176, 393, 74, 33, 'up', 'Up', { arrow: '▲', repeat: true }), act(176, 482, 74, 33, 'down', 'Down', { arrow: '▼', repeat: true }),
       act(149, 420, 33, 68, 'left', 'Left', { arrow: '◀', repeat: true }), act(244, 420, 33, 68, 'right', 'Right', { arrow: '▶', repeat: true }),
-      act(183, 427, 60, 54, 'centre', 'Middle button: the hold action, not OK', { cls: 'centre' }),
+      act(183, 427, 60, 54, 'centre', 'OK (Enter)', { cls: 'centre' }),
       ...row(MX, 515, M, MH, 'q# w1 e2 r3 t( y) u- i_ o+ p@'),
       ...row(MX, 571, M, MH, 'a* s4 d5 f6 g/ h: j; k\' l"'), act(MX + 9 * M, 571, M, MH, 'Backspace', 'Delete', { repeat: true }),
       act(MX, 627, M, MH, 'alt', 'Alt: symbols for the next key'), ...row(MX + M, 627, M, MH, 'z7 x8 c9 v? b! n, m.'),

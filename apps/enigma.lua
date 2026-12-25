@@ -766,7 +766,7 @@ open_chan = function(back)
   local rows = #cs + (chan and 2 or 1)
   if list_top(rows) >= 92 then
     wrap("One of you makes a private channel in WADAMESH and shares it. Everyone picks it here. Not Public, #hashtag or test channels.",
-      10, 46, W - 20, 12, PAPER, list_top(rows))
+      10, 46, W - 20, 12, WHITE, list_top(rows))
   end
   make_list(rows)
   for _, c in ipairs(cs) do
@@ -790,8 +790,8 @@ open_guide = function()
   heading("Setup guide", "Once per device. Hears only while open")
   local y = 44
   local function line(ok, a, b)
-    cv:text(8, y, ok and "OK" or "--", ok and C.good or LAMP, 12)
-    cv:text(34, y, a, PAPER, 12)
+    cv:text(8, y, ok and "OK" or "--", ok and C.good or GOLD, 12)
+    cv:text(34, y, a, WHITE, 12)
     cv:text(34, y + 14, fit(b, W - 40, 12), GREY, 12)
     y = y + 29
   end
@@ -816,7 +816,7 @@ open_help = function()
   new_screen("help")
   heading("Help")
   local y, bottom = 29, list_top(2)
-  for _, p in ipairs(HELP) do y = wrap(p, 10, y, W - 20, 12, PAPER, bottom) end
+  for _, p in ipairs(HELP) do y = wrap(p, 10, y, W - 20, 12, WHITE, bottom) end
   make_list(2)
   list:add("Setup guide >", function() open_guide() end)
   list:add("< Back", function() open_menu() end)

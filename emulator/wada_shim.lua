@@ -385,6 +385,7 @@ function __load(id, src)
   APP_ID, App, crashed = id, nil, false
   cbs, list_cbs, timers, pending, heartbeat = {}, {}, {}, {}, nil
   input_cb = nil
+  map_open = false                                           -- closing an app closes its map
   local chunk, err = load(src, "=" .. id .. ".lua", "t", sandbox())
   if not chunk then JS_error("load", err) return false end
   local result
