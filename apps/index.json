@@ -6,6 +6,7 @@
   {"id": "hello_caps", "name": "What this device can do", "group": "Small demos to learn from"},
   {"id": "calendar", "name": "Calendar", "group": "Complete apps"},
   {"id": "sharecal", "name": "Shared Calendar", "group": "Complete apps", "sim": true},
+  {"id": "enigma", "name": "Enigma", "group": "Complete apps", "sim": true},
   {"id": "period", "name": "Period tracker", "group": "Complete apps"},
   {"id": "mhmap", "name": "Maidenhead Map", "group": "Complete apps"},
   {"id": "meshlog", "name": "Meshlog", "group": "Complete apps", "sim": true},

@@ -681,7 +681,6 @@ screen.addEventListener('keydown', e => {
   if (arrows[e.key]) L('__input')('swipe', arrows[e.key]);
   else if (e.key === 'Enter') L('__input')('key', 'enter');
   else if (e.key === 'Backspace') L('__input')('key', 'backspace');
-  else if (e.key === ' ') toasts.push({ msg: '(Space locks the screen on a T-Deck)', until: performance.now() + 1500 });
   else if (e.key.length === 1) L('__input')('key', e.key);
   else return;
   e.preventDefault();

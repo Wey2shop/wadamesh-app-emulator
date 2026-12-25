@@ -47,7 +47,7 @@ sim.on_send(function(ev)            -- your app sent something
 end)
 ```
 
-The scripts in `apps/sim/` are longer examples: rival players for Mesh Turf, a family for Shared Calendar and ham stations for Meshlog.
+The scripts in `apps/sim/` are longer examples: rival players for Mesh Turf, a family for Shared Calendar, friends for Enigma and ham stations for Meshlog.
 
 ## What it checks
 
@@ -88,9 +88,10 @@ Then open <http://127.0.0.1:8777/>. Any other `.lua` file you put in `apps/` sho
 | `meshturf` | Channel messaging on a private channel, signed messages, anti-cheat, sending zones and answering asks |
 | `meshpet` | Reading received packets, an animated canvas, careful store writes |
 | `sharecal` | Calendar plus single events sent over a private channel, landing in an Inbox to add or reject |
+| `enigma` | An Enigma cipher machine with a chat, for a private channel. For fun: Enigma was broken long ago |
 | `meshlog` | A ham radio log book: contacts confirmed both ways over a channel, one canvas for the whole app, a coloured grid map |
 
-The seven complete apps are submitted to the WADAMESH Store. The `.json` beside each `.lua` is its Store manifest.
+All of the complete apps except Enigma are submitted to the WADAMESH Store. The `.json` beside each `.lua` is its Store manifest.
 
 ## Provided as is
 
