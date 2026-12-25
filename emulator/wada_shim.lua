@@ -2,7 +2,7 @@
 -- Part of an unofficial WADAMESH app emulator; provided as is, with no ongoing maintenance.
 -- wada_shim.lua: a mock of the WADAMESH Lua SDK (API v1) for the browser emulator.
 -- Runs in full Lua; the app itself runs in a sandboxed env like on the device.
--- JS_* functions are provided by emulator/index.html.
+-- JS_* functions are provided by emulator/emu.js. The test-script side (sim.*) is at the end.
 
 local sethook, tointeger = debug.sethook, math.tointeger
 local function I(x) if type(x) == "number" then return tointeger(x) or x end return x end
@@ -13,10 +13,10 @@ local cbs = {}          -- widget id -> press fn
 local list_cbs = {}     -- list id -> { row -> fn }
 local heartbeat         -- { period, next }
 local timers = {}       -- handle -> { period|nil, next, fn }
-local pending = {}      -- deferred callbacks (input dialogs, emoji)
+local pending = {}      -- deferred callbacks (emoji, net)
+local input_cb          -- the open ui.input prompt's callback
 local ring = {}         -- rx_log ring, newest first
 local last_send_ms = -1e9
-local granted = {}      -- permission -> true/false
 
 -- ---------- budget-guarded calls ----------
 local function guarded(name, f, ...)
@@ -109,11 +109,12 @@ function ui.chart(points)
   return ch
 end
 function ui.input(title, initial, cb, max_len)
-  pending[#pending + 1] = function()
-    local r = JS_input(tostring(title), tostring(initial or ""), max_len or 63)
-    guarded("input callback", cb, r)
-  end
+  if type(cb) ~= "function" then error("input: cb must be a function", 2) end
+  if input_cb then error("an input prompt is already open", 2) end
+  input_cb = cb
+  JS_input(tostring(title or ""), tostring(initial or ""), math.max(1, math.min(2000, max_len or 63)))
 end
+function __input_done(text) local cb = input_cb; input_cb = nil; guarded("input callback", cb, text) end
 function ui.emoji(cb) pending[#pending + 1] = function() guarded("emoji callback", cb, nil) end end
 function ui.text_w(t, size) return I(JS_textw(tostring(t), size or 14)) end
 function ui.text_lines(t, width, size) return I(JS_textlines(tostring(t), width, size or 14)) end
@@ -155,7 +156,7 @@ function sys.random(a, b) if b then return math.random(a, b) end return math.ran
 function sys.beep() JS_log("beep") end
 function sys.lock() JS_toast("(screen lock)") end
 function sys.tr(s) return s end
-function sys.battery() return { mv = 3940, pct = 71, charging = false } end
+function sys.battery() local p = I(JS_batt()); return { mv = 3300 + p * 9, pct = p, charging = JS_charging() and true or false } end
 -- simulated GPS (the emulator's GPS card); nil = no fix, as indoors on a real device
 function sys.gps()
   local la, lo, sats = (JS_gps() or ""):match("^(-?%d+),(-?%d+),(%d+)$")
@@ -228,7 +229,11 @@ function fs.append(name, data)
   local s = (JS_fget(APP_ID, name) or "") .. data
   JS_fset(APP_ID, name, s); return true
 end
-function fs.list() return {} end
+function fs.list()
+  local out = {}
+  for n, size in tostring(JS_flist(APP_ID)):gmatch("([^/\n]+)/(%d+)") do out[#out + 1] = { name = n, size = I(tonumber(size)) } end
+  return out
+end
 function fs.remove(name) JS_fset(APP_ID, name, nil) end
 function fs.export(name) JS_log("export " .. name); return APP_ID .. "-" .. name end
 
@@ -266,26 +271,25 @@ function mesh.discovered() return {} end
 function mesh.discover_clear() end
 function mesh.repeats() return 0, {} end
 
-local function permission(what)
-  if granted[what] == nil then granted[what] = JS_confirm(APP_ID .. " wants to: " .. what) and true or false end
-  return granted[what]
-end
+local function permission(what) return JS_confirm(APP_ID, what) and true or false end   -- remembered per app, as on a device
+local sim_events            -- what the app sent, for the test script
 -- channel posts: 3 in a row, then 1 a minute (a bucket of 3 that refills one per 60 s);
 -- the same text to the same channel within 10 minutes is refused
 local ch_tokens, ch_refill, recent = 3, 0, {}
 local function tx(kind, what, target, text)
   if not permission(what) then return false, "permission denied" end
   local now = sys.millis()
-  if now - last_send_ms < 5000 then return false, "too fast" end
+  local limits = JS_limits()
+  if limits and now - last_send_ms < 5000 then return false, "too fast" end
   if text and #text > 180 then return false, "bad length" end
   if kind == "channel" then
     if ch_refill == 0 then ch_refill = now end
     while ch_tokens < 3 and now - ch_refill >= 60000 do ch_tokens = ch_tokens + 1; ch_refill = ch_refill + 60000 end
     if ch_tokens >= 3 then ch_refill = now end
     local key = target .. "|" .. text
-    if recent[key] and now - recent[key] < 600000 then return false, "duplicate" end
-    if ch_tokens <= 0 then return false, "rate limited", I((60000 - (now - ch_refill)) // 1000 + 1) end
-    ch_tokens = ch_tokens - 1
+    if limits and recent[key] and now - recent[key] < 600000 then return false, "duplicate" end
+    if limits and ch_tokens <= 0 then return false, "rate limited", I((60000 - (now - ch_refill)) // 1000 + 1) end
+    ch_tokens = math.max(0, ch_tokens - 1)
     recent[key] = now
     -- MeshCore caps the on-air line "Name: text" at 160 characters and cuts the rest silently
     local room = 160 - #mesh.self().name - 2
@@ -293,6 +297,7 @@ local function tx(kind, what, target, text)
   end
   last_send_ms = now
   JS_tx(kind, tostring(target), tostring(text or ""))
+  if sim_events then sim_events[#sim_events + 1] = { kind = kind, to = tostring(target), text = tostring(text or "") } end
   return true, "fp" .. now
 end
 function mesh.send(ch, text) return tx("channel", "Post to channels as me", ch, text) end
@@ -378,7 +383,8 @@ local fs_export = fs.export
 function __load(id, src)
   fs.export = not JS_oldfw() and fs_export or nil           -- beta_112 has no wada.fs.export
   APP_ID, App, crashed = id, nil, false
-  cbs, list_cbs, timers, pending, heartbeat, granted = {}, {}, {}, {}, nil, {}
+  cbs, list_cbs, timers, pending, heartbeat = {}, {}, {}, {}, nil
+  input_cb = nil
   local chunk, err = load(src, "=" .. id .. ".lua", "t", sandbox())
   if not chunk then JS_error("load", err) return false end
   local result
@@ -454,3 +460,137 @@ end
 function __press(id) guarded("button", cbs[I(id)]) end
 function __list(id, row) local t = list_cbs[I(id)]; if t then guarded("list", t[I(row)]) end end
 function __crashed() return crashed end
+
+-- ---------- test scripts: a second small Lua program that plays the rest of the mesh ----------
+-- It runs beside the app with the sim.* calls below and no access to wada.*. What it sends is
+-- queued and delivered after its own callback, so the app's budget and the script's never mix.
+function __check(name, src)                                    -- compile only: the error text, or nil
+  local ok, err = load(src, "=" .. name, "t", {})
+  if not ok then return tostring(err) end
+end
+
+local sim_on, sim_timers, sim_btn, sim_send, sim_out, sim_id = false, {}, {}, {}, {}, 0
+function __sim_stop()
+  sim_on, sim_timers, sim_btn, sim_send, sim_out, sim_events = false, {}, {}, {}, {}, nil
+  JS_simclear()
+end
+local function sim_guard(f, ...)
+  local count = 0
+  sethook(function()
+    count = count + 1000
+    if count > 2000000 then error("the test script took too long", 2) end
+  end, "", 1000)
+  local ok, err = pcall(f, ...)
+  sethook()
+  if not ok then __sim_stop(); JS_simerror(tostring(err)) end
+  return ok
+end
+
+local sim = {}
+local function pathstr(p)
+  if type(p) == "table" then p = table.concat(p, ",") end
+  return p and tostring(p) or nil
+end
+function sim.message(t)
+  if type(t) ~= "table" or t.text == nil then error("sim.message needs { text = ..., channel = ..., from = ... }", 2) end
+  sim_out[#sim_out + 1] = { "m", "channel", tostring(t.channel or "Public"), tostring(t.from or "Friend"), tostring(t.text), pathstr(t.path) or "c5" }
+end
+function sim.dm(t)
+  if type(t) ~= "table" or t.text == nil then error("sim.dm needs { text = ..., from = ... }", 2) end
+  sim_out[#sim_out + 1] = { "m", "dm", "", tostring(t.from or "Friend"), tostring(t.text), pathstr(t.path) or "" }
+end
+function sim.packet(t)
+  t = t or {}
+  sim_out[#sim_out + 1] = { "p", t.advert and "advert" or "pkt", t.rssi, t.snr, pathstr(t.path) }
+end
+local function sim_timer(sec, fn, period)
+  if type(fn) ~= "function" then error("a function is needed", 3) end
+  sim_id = sim_id + 1
+  sim_timers[sim_id] = { next = sys.millis() + math.max(0.05, sec) * 1000, period = period, fn = fn }
+  return sim_id
+end
+function sim.after(sec, fn) return sim_timer(sec, fn) end
+function sim.every(sec, fn) return sim_timer(sec, fn, math.max(0.05, sec) * 1000) end
+function sim.stop(id) if id then sim_timers[id] = nil end end
+function sim.on_send(fn) sim_send[#sim_send + 1] = fn end
+function sim.button(label, fn)
+  sim_id = sim_id + 1; sim_btn[sim_id] = fn
+  JS_simbutton("button", tostring(label), sim_id, false)
+end
+function sim.toggle(label, on)
+  sim_id = sim_id + 1
+  local id = sim_id
+  JS_simbutton("toggle", tostring(label), id, on and true or false)
+  return function() return JS_simtoggle(id) and true or false end
+end
+function sim.log(...)
+  local t = {}
+  for i = 1, select("#", ...) do t[i] = tostring((select(i, ...))) end
+  JS_log("script: " .. table.concat(t, " "))
+end
+function sim.random(a, b) if b then return math.random(a, b) elseif a then return math.random(a) end return math.random() end
+function sim.pick(t) return t[math.random(#t)] end
+function sim.hex(n) local s = {}; for i = 1, n do s[i] = string.format("%x", math.random(0, 15)) end return table.concat(s) end
+function sim.epoch() return I(JS_epoch()) end
+function sim.date(days)
+  local y, m, d = tostring(JS_date(days or 0)):match("(%d+) (%d+) (%d+)")
+  return { year = I(tonumber(y)), month = I(tonumber(m)), day = I(tonumber(d)) }
+end
+function sim.gps(lat, lon)
+  if lat then JS_gpsset(lat, lon) return end
+  local a, b = tostring(JS_gpsget()):match("^(%S+) (%S+)$")
+  return tonumber(a), tonumber(b)
+end
+function sim.go(lat, lon, mps, label) JS_go(lat, lon, mps or 1.5, tostring(label or "script journey")) end
+function sim.locator(lat, lon) return JS_locator(lat, lon) end
+function sim.channel(name) JS_addchannel(tostring(name)) end
+function sim.node(t) JS_node(tostring(t.name or "Node"), tostring(t.hash or sim.hex(2)), t.type or 2, t.lat, t.lon) end
+function sim.nodes()
+  local o = {}
+  for i = 1, I(JS_contact_count()) do
+    local name, pk, ty, _, la, lo = JS_contact(i - 1):match("^(.-)|(%x+)|(%d+)|(%d+)|(-?%d+)|(-?%d+)$")
+    o[i] = { name = name, hash = pk:sub(1, 2), type = I(tonumber(ty)), lat = tonumber(la) / 1e6, lon = tonumber(lo) / 1e6 }
+  end
+  return o
+end
+function sim.store(key) local v = JS_sget(APP_ID, tostring(key)); return tonumber(v) or v end
+function sim.app() return App and APP_ID or nil end
+
+local function sim_flush()
+  local out = sim_out
+  sim_out = {}
+  for _, m in ipairs(out) do
+    if m[1] == "m" then JS_simmsg(m[2], m[3], m[4], m[5], m[6]) else JS_simpkt(m[2], m[3], m[4], m[5]) end
+  end
+end
+
+function __sim_load(src)
+  __sim_stop()
+  local env = sandbox()
+  env.wada, env.sim, env.geo = nil, sim, geo
+  env.print = sim.log
+  local chunk, err = load(src, "=test script", "t", env)
+  if not chunk then JS_simerror(tostring(err)) return false end
+  sim_on, sim_events = true, {}
+  return sim_guard(chunk)                    -- anything it sent goes out on the next step, once the app is open
+end
+function __sim_step()
+  if not sim_on then return end
+  local ev = sim_events
+  sim_events = {}
+  for _, e in ipairs(ev) do for _, fn in ipairs(sim_send) do if not sim_guard(fn, e) then return end end end
+  local now, due = sys.millis(), {}
+  for id, t in pairs(sim_timers) do if now >= t.next then due[#due + 1] = id end end
+  table.sort(due)
+  for _, id in ipairs(due) do
+    local t = sim_timers[id]
+    if t then
+      if t.period then t.next = now + t.period else sim_timers[id] = nil end
+      if not sim_guard(t.fn) then return end
+    end
+  end
+  sim_flush()
+end
+function __sim_press(id)
+  if sim_on and sim_btn[I(id)] and sim_guard(sim_btn[I(id)]) then sim_flush() end
+end

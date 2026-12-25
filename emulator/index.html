@@ -3,927 +3,158 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>WADAMESH app emulator (unofficial)</title>
-<style>
-  :root { --bg:#0d0f13; --panel:#161a20; --line:#272c35; --text:#e8ebf0; --sub:#8a919c; --acc:#3dd6c6; --bad:#ff5a5f; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
-  header { padding:12px 20px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
-  header h1 { font-size:16px; margin:0; font-weight:600; }
-  header .note { color:var(--sub); font-size:12px; }
-  main { display:flex; gap:20px; padding:20px; flex-wrap:wrap; align-items:flex-start; }
-  .device { background:#1d2129; border:1px solid #333a45; border-radius:22px; padding:22px 22px 30px; box-shadow:0 10px 40px #0008; }
-  #screen { display:block; width:640px; height:480px; border-radius:6px; background:#000; outline:none; cursor:pointer; }
-  #screen:focus { box-shadow:0 0 0 2px var(--acc); }
-  .keys { color:var(--sub); font-size:12px; margin-top:12px; text-align:center; }
-  .side { display:flex; flex-direction:column; gap:14px; width:360px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
-  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--sub); margin:0 0 10px; font-weight:600; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
-  button, select { background:#222833; color:var(--text); border:1px solid #333a45; border-radius:7px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
-  button:hover { border-color:var(--acc); }
-  button.primary { background:var(--acc); color:#04201d; border-color:var(--acc); font-weight:600; }
-  input[type=range] { flex:1; }
-  .val { min-width:64px; text-align:right; color:var(--acc); font-variant-numeric:tabular-nums; }
-  #log { height:170px; overflow:auto; font:12px/1.45 ui-monospace, Consolas, monospace; background:#0a0c10; border-radius:7px; padding:8px; white-space:pre-wrap; }
-  #log .err { color:var(--bad); } #log .tx { color:#e8a33d; } #log .warn { color:#e8a33d; }
-  .stat { display:grid; grid-template-columns:1fr auto; gap:2px 12px; font-size:13px; }
-  .stat span:nth-child(even) { color:var(--acc); text-align:right; font-variant-numeric:tabular-nums; }
-  .widget { background:#11151b; border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
-  .widget .t { color:var(--sub); font-size:12px; } .widget .v { font-size:22px; font-weight:600; font-family:ui-monospace, Consolas, monospace; }
-  .widget .l { color:var(--sub); font-size:12px; } .widget .bar { height:6px; background:#272c35; border-radius:3px; margin-top:6px; overflow:hidden; }
-  .widget .bar div { height:100%; background:var(--acc); }
-  input[type=text], input[type=number], input:not([type]) { background:#0a0c10; color:var(--text); border:1px solid #333a45; border-radius:7px; padding:6px 8px; font:inherit; font-size:13px; min-width:0; }
-  input:focus { outline:none; border-color:var(--acc); }
-  .val.over { color:var(--bad); }
-  /* ThinkNode M9 buttons, shown in M9 mode */
-  .m9pad { display:none; margin-top:16px; justify-content:center; align-items:center; gap:34px; user-select:none; }
-  body.m9 .m9pad { display:flex; }
-  .dpad { display:grid; grid-template-columns:repeat(3, 46px); grid-template-rows:repeat(3, 46px); gap:4px; }
-  .dpad button, .m9side button { width:46px; height:46px; border-radius:50%; padding:0; font-size:16px; background:#2a303b; border:1px solid #3d4552; box-shadow:0 3px 0 #0007; }
-  .dpad button.ok { background:#323a46; font-size:12px; font-weight:600; }
-  .dpad button:active, .dpad button.lit, .m9side button:active, .m9side button.lit { transform:translateY(2px); box-shadow:0 1px 0 #0007; border-color:var(--acc); color:var(--acc); }
-  .m9side { display:flex; flex-direction:column; gap:10px; align-items:center; }
-  .m9side button { width:auto; min-width:64px; height:32px; border-radius:16px; font-size:12px; padding:0 12px; }
-  .m9side .cap { color:var(--sub); font-size:11px; text-align:center; max-width:120px; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WADAMESH app workshop (unofficial)</title>
+<meta name="description" content="Write a WADAMESH Lua app and watch it run on a pretend device, with a pretend mesh to test it against. Unofficial.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/lib/codemirror.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/hint/show-hint.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/dialog/dialog.min.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314171d'/%3E%3Cpath d='M7 11l6 5-6 5M16 22h9' stroke='%233dd6c6' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>WADAMESH app emulator <span style="color:var(--sub);font-weight:400">(unofficial)</span></h1>
-  <select id="appSel"></select>
-  <button id="reload" class="primary" title="Re-read the .lua file from disk and restart the app (data kept)">Reload code</button>
-  <button id="toggleOpen">Close app</button>
-  <button id="resetData" title="Forget this app's saved store data">Reset app data</button>
-  <label title="ThinkNode M9: no touch screen. Arrows are the d-pad, Enter is OK. Restarts the app."><input type="checkbox" id="m9"> M9 (no touch)</label>
-  <label title="Firmware beta_112 and older: no app.on_tap, a touch reaches on_input only as down/up. Restarts the app."><input type="checkbox" id="oldfw"> beta_112 (no on_tap)</label>
-  <button id="clock3" title="Move the device clock on 3 hours (to see the sky change)" onclick="skipClock(3 * 3600)">Clock +3 h</button>
-  <span class="note">Mock of SDK API v1 · T-Deck 320×240 · not the real firmware · demo mesh in the Lake District, map © OpenStreetMap contributors</span>
+  <h1>WADAMESH app workshop <span>unofficial</span></h1>
+  <nav class="views" aria-label="View"><button data-view="code" aria-pressed="true">Code</button><button data-view="device" aria-pressed="false">Device</button></nav>
+  <span class="note">A mock, not the real firmware. Try your app on a device before you share it. <a href="https://github.com/Wey2shop/wadamesh-app-emulator">Source and guide</a></span>
 </header>
+
 <main>
-  <div>
-    <div class="device"><canvas id="screen" width="640" height="480" tabindex="0"></canvas>
-      <div class="m9pad" title="ThinkNode M9 buttons. Hold an arrow to repeat. Your keyboard works too: arrows, Enter = OK, Esc = Back.">
-        <div class="m9side">
-          <button data-m9="back" title="Back: a firmware key, it closes the app (apps never get it)">Back</button>
-          <button data-m9="map" title="MAP (the triangle): a firmware key, it closes the app (apps never get it)">▲ MAP</button>
-          <div class="cap">Back and MAP close the app, as on the device</div>
-        </div>
-        <div class="dpad">
-          <span></span><button data-m9="up" title="Up">▲</button><span></span>
-          <button data-m9="left" title="Left">◀</button><button data-m9="ok" class="ok" title="OK (Enter)">OK</button><button data-m9="right" title="Right">▶</button>
-          <span></span><button data-m9="down" title="Down">▼</button><span></span>
-        </div>
-      </div>
-    </div>
-    <div class="keys" id="keysHelp">Click the screen, then type: letters go to the app · Enter = select · arrows = trackball · Esc = close app<br>Click = tap · hold ½ s = long-press · drag = swipe</div>
+<section class="ide" aria-label="Code">
+  <div class="bar">
+    <select id="appSel" aria-label="App"></select>
+    <button id="run" class="primary" title="Run the app from the start, its saved data is kept (Ctrl+Enter)">▶ Run</button>
+    <label title="Run again shortly after you stop typing, if the code has no mistakes in it"><input type="checkbox" id="auto" checked> Live</label>
+    <span class="gap"></span>
+    <button id="newApp">New app</button>
+    <button id="openFile" title="Open a .lua file from this computer. It stays in your browser: nothing is uploaded.">Open file</button><input id="file" type="file" accept=".lua,text/plain" hidden>
+    <button id="save" title="Download this app's .lua file, ready for the device's apps folder">Download</button>
+    <details class="menu"><summary>More</summary><div>
+      <button id="saveJson">Download the manifest (.json)</button>
+      <button id="revert">Undo all my changes to this app</button>
+      <button id="del">Delete this app</button>
+    </div></details>
   </div>
-  <div class="side">
-    <div class="card">
-      <h2>Mesh traffic</h2>
-      <div class="row">Packets/min <input id="rate" type="range" min="0" max="60" value="4"><span class="val" id="rateV"></span></div>
-      <div class="row">
-        <button data-pk="pkt">Packet</button><button data-pk="advert">Advert</button>
-        <button data-pk="new">New repeater</button><button data-pk="burst">Burst ×20</button>
-        <button data-pk="route">Long route</button>
-      </div>
-      <div class="row"><button id="msgCh">Channel message</button><button id="msgDm">DM</button></div>
-    </div>
-    <div class="card">
-      <h2>Custom message</h2>
-      <div class="row">
-        <select id="cmKind" title="A channel post or a direct message"><option value="channel">Channel</option><option value="dm">DM</option></select>
-        <input id="cmChan" list="cmChans" value="Public" style="width:96px" title="The channel it arrives on: pick one or type any name">
-        <datalist id="cmChans"></datalist>
-        from <input id="cmFrom" value="Friend" maxlength="31" style="width:82px" title="The sender's node name (ev.sender)">
-      </div>
-      <div class="row">
-        path <input id="cmPath" value="c5" style="width:110px" title="Repeater hashes, first one first, comma separated (ev.path). Empty: heard direct. A DM with an empty path arrives with no hops or path at all, as on a device.">
-        <label title="What the firmware does with a long channel post: the whole 'Sender: text' line is capped at 160 characters"><input type="checkbox" id="cmCap" checked> cut at 160 like the radio</label>
-      </div>
-      <div class="row"><input id="cmText" list="cmHist" placeholder="Message text: Enter sends it to the app" style="flex:1"><datalist id="cmHist"></datalist><span class="val" id="cmLen"></span></div>
-      <div class="row">
-        <button id="cmSend" class="primary">Deliver to app</button><button id="cmAgain" title="The last custom message again, word for word (a repeat or echo)">Again</button>
-      </div>
-      <div class="row" style="color:var(--sub);font-size:12px">App permissions (on a device these are never asked: Settings › App permissions):</div>
-      <div class="row">
-        <label><input type="checkbox" id="permCh" checked> Read channel messages</label>
-        <label><input type="checkbox" id="permDm" checked> Read private messages</label>
-      </div>
-    </div>
-    <div class="card">
-      <h2>GPS &amp; game</h2>
-      <div class="row"><label><input id="gpsOn" type="checkbox" checked> GPS fix</label><span class="val" id="gpsV"></span></div>
-      <div class="row"><label title="Channels: Public, #test, #meshturf, #qrz, Family, and the private game channel TurfCrew when ticked"><input id="chanOn" type="checkbox" checked> TurfCrew (private) added</label></div>
-      <div class="row">Walk 100 m
-        <button data-walk="0">N</button><button data-walk="180">S</button><button data-walk="90">E</button><button data-walk="270">W</button>
-        <button id="gpsPin" title="Travel to the pin the app saved, at 15 m/s with time sped up to 30x">Go to pin</button><button id="gpsHome">Home</button>
-        <button id="gpsTele" title="Jump straight to the pin: the app should catch this">Teleport (cheat)</button>
-      </div>
-      <div class="row"><button id="rival" title="A fake player pushes a zone near you on TurfCrew">Rival push</button><button id="rivalSync" title="A fake player taps Get missed zones: your app should send its zones by itself">Rival asks</button>
-        <button id="rivalMap" title="A fake player shares a few zone states">Rival map share</button>
-        <button id="rivalCheat" title="Someone types a push by hand, without the check code">Rival cheat</button></div>
-      <div class="row"><button id="famEvent" title="Shared Calendar: a family member sends an event on the private Family channel">Family sends event</button>
-        <button id="famRepeat" title="Shared Calendar: the last family event heard again (a repeat): it must not be asked twice">Repeat it</button>
-        <button id="famPublic" title="Shared Calendar: an event posted on Public: it must be ignored">Event on Public</button>
-        <button id="famWeekly" title="Shared Calendar: a family member sends a repeating event (weekly, 8 times)">Family sends weekly</button></div>
-      <div class="row"><button id="hamCq" title="Meshlog: a made-up station calls CQ on #qrz">Station calls CQ</button>
-        <button id="hamCall" title="Meshlog: a made-up station calls you, with a code (send a CQ first, so it knows your callsign)">Station calls you</button>
-        <label title="Meshlog: the made-up stations answer your lines after a few seconds"><input type="checkbox" id="hamAuto" checked> stations answer</label></div>
-      <div class="row"><label title="Meshlog: ten made-up stations call CQ, work each other and chat; several answer your CQ, some lines get lost, and they chase you if you forget the 73"><input type="checkbox" id="hamBusy"> busy #qrz channel</label><span class="val" id="hamN"></span></div>
-    </div>
-    <div class="card">
-      <h2>Time</h2>
-      <div class="row">Speed <input id="speed" type="range" min="0" max="5" value="0"><span class="val" id="speedV"></span></div>
-      <div class="row"><label><input id="night" type="checkbox"> Force night (02:00)</label></div>
-      <div class="row">
-        <button data-skip="600">+10 min asleep</button><button data-skip="3600">+1 h asleep</button><button data-skip="86400">+1 day asleep</button>
-      </div>
-      <div class="note" style="color:var(--sub);font-size:12px">"Asleep" = screen off / app closed: time and packets pass but no callbacks run.</div>
-    </div>
-    <div class="card">
-      <h2>Home widget</h2>
-      <div class="widget" id="widget"><div class="t">no widget published</div></div>
-    </div>
-    <div class="card">
-      <h2>Device</h2>
-      <div class="stat" id="stats"></div>
-    </div>
-    <div class="card">
-      <h2>Log</h2>
-      <div id="log"></div>
-    </div>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-doc="app" aria-selected="true">app.lua</button>
+    <button role="tab" data-doc="sim" aria-selected="false" title="A small Lua script that plays the rest of the mesh, to test your app against">Test script</button>
+    <button role="tab" data-doc="help" aria-selected="false">SDK help</button>
+    <span class="gap"></span><span id="saveState" class="dim"></span>
   </div>
+  <div id="editor"></div>
+  <div id="help" hidden><input id="helpFind" type="search" placeholder="Search the SDK, e.g. canvas, gps, message" aria-label="Search the SDK"><div id="helpList"></div></div>
+  <div id="problem" hidden></div>
+  <div class="console">
+    <div class="bar small"><b>Console</b><span class="dim">print() and mistakes show here</span><span class="gap"></span><button id="logClear">Clear</button></div>
+    <div id="log" role="log" tabindex="0"></div>
+  </div>
+</section>
+<div id="split" role="separator" aria-orientation="vertical" aria-label="Resize the two sides" tabindex="0"></div>
+
+<section class="sim" aria-label="Device">
+  <div class="bar">
+    <select id="mode" aria-label="Device">
+      <option value="tdeck">T-Deck, beta_113 or newer</option><option value="tdeck112">T-Deck, beta_112</option>
+      <option value="m9">ThinkNode M9, beta_113 or newer</option><option value="m9112">ThinkNode M9, beta_112</option>
+    </select>
+    <button id="toggleOpen">Close app</button>
+    <button id="resetData" title="Forget everything this app has saved, and run it again">Clear saved data</button>
+  </div>
+  <div class="device">
+    <div class="glass"><canvas id="screen" width="640" height="480" tabindex="0" aria-label="Device screen"></canvas>
+      <form id="ask" hidden><label id="askTitle" for="askText"></label><input id="askText" autocomplete="off"><div><button type="button" id="askNo">Cancel</button><button class="primary">OK</button></div></form></div>
+    <div class="m9pad">
+      <div class="m9side"><button data-m9="back">Back</button><button data-m9="map">▲ MAP</button><div class="cap">Both close the app, as on the device</div></div>
+      <div class="dpad"><span></span><button data-m9="up" aria-label="Up">▲</button><span></span>
+        <button data-m9="left" aria-label="Left">◀</button><button data-m9="ok" class="ok">OK</button><button data-m9="right" aria-label="Right">▶</button>
+        <span></span><button data-m9="down" aria-label="Down">▼</button><span></span></div>
+    </div>
+    <div class="keys" id="keysHelp"></div>
+  </div>
+
+  <div class="tabs tools" role="tablist">
+    <button role="tab" data-tool="traffic" aria-selected="true">Traffic</button><button role="tab" data-tool="messages" aria-selected="false">Messages</button>
+    <button role="tab" data-tool="gps" aria-selected="false">GPS</button><button role="tab" data-tool="nodes" aria-selected="false">Nodes</button>
+    <button role="tab" data-tool="time" aria-selected="false">Time</button><button role="tab" data-tool="dev" aria-selected="false">Device</button>
+  </div>
+
+  <div class="scriptbox"><b>From the test script</b> <span id="simBtns"></span><button id="simEdit" class="link">Edit script</button></div>
+
+  <div class="tool" data-panel="traffic">
+    <div class="row"><label for="rate">Packets</label><input id="rate" type="range" min="0" max="120" value="6"><span class="val" id="rateV"></span></div>
+    <div class="row"><label for="chatter">Channel chat</label><input id="chatter" type="range" min="0" max="30" value="0"><span class="val" id="chatV"></span></div>
+    <div class="row"><label for="hopMax">Most hops</label><input id="hopMax" type="range" min="1" max="8" value="4"><span class="val" id="hopV"></span></div>
+    <div class="row"><button data-pk="pkt">One packet</button><button data-pk="advert">One advert</button><button data-pk="burst">Burst of 20</button><button data-pk="route">Long route</button><button id="chatNow">One chat message</button></div>
+    <h3>Custom packet</h3>
+    <div class="row"><select id="pkKind" aria-label="Kind"><option value="pkt">Packet</option><option value="advert">Advert</option></select>
+      <label>RSSI <input id="pkRssi" type="number" value="-95" class="n"></label><label>SNR <input id="pkSnr" type="number" step="0.25" value="4" class="n"></label>
+      <label title="Repeater hashes, first one first. Empty: heard direct.">Path <input id="pkPath" value="c5,12" class="m"></label><button id="pkSend" class="primary">Send to app</button></div>
+  </div>
+
+  <div class="tool" data-panel="messages" hidden>
+    <div class="row"><label for="chans">Channels</label><input id="chans" value="Public, #test, Family" class="w" title="The channels this device has, separated by commas"></div>
+    <h3>Custom message</h3>
+    <div class="row"><select id="cmKind" aria-label="Kind"><option value="channel">Channel</option><option value="dm">Private message</option></select>
+      <input id="cmChan" list="cmChans" value="Public" class="m" aria-label="Channel"><datalist id="cmChans"></datalist>
+      <label>From <input id="cmFrom" value="Friend" maxlength="31" class="m"></label>
+      <label title="Repeater hashes, first one first. Empty: heard direct.">Path <input id="cmPath" value="c5" class="m"></label></div>
+    <div class="row"><input id="cmText" list="cmHist" placeholder="Message text" class="w" aria-label="Message text"><datalist id="cmHist"></datalist><span class="val" id="cmLen"></span></div>
+    <div class="row"><button id="cmSend" class="primary">Send to app</button><button id="cmAgain" title="The last one again, word for word">Repeat last</button>
+      <label>Every <select id="cmRep"><option value="0">never</option><option value="5">5 s</option><option value="15">15 s</option><option value="60">1 min</option><option value="300">5 min</option></select></label>
+      <label title="The radio cuts the whole 'Sender: text' line at 160 characters"><input type="checkbox" id="cmCap" checked> Cut at 160</label></div>
+    <h3>Permissions and limits</h3>
+    <div class="row"><label>When the app wants to send <select id="perm"><option value="allow">allow it</option><option value="ask">ask me</option><option value="deny">refuse it</option></select></label>
+      <label title="3 posts in a row, then 1 a minute, and no repeats within 10 minutes"><input type="checkbox" id="limits" checked> Real send limits</label></div>
+    <div class="row"><label><input type="checkbox" id="permCh" checked> Can read channel messages</label><label><input type="checkbox" id="permDm" checked> Can read private messages</label></div>
+  </div>
+
+  <div class="tool" data-panel="gps" hidden>
+    <div class="row"><label><input id="gpsOn" type="checkbox" checked> GPS fix</label><span class="val grow" id="gpsV"></span></div>
+    <div class="row"><input id="gpsTo" placeholder="Latitude, longitude" class="w" aria-label="Latitude, longitude"><button id="gpsGo">Travel there</button><button id="gpsJump">Jump there</button></div>
+    <div class="row">Move <input id="gpsStep" type="number" min="1" value="100" class="n" aria-label="Metres"> m
+      <button data-walk="0">N</button><button data-walk="180">S</button><button data-walk="90">E</button><button data-walk="270">W</button><button id="gpsStop">Stop</button><button id="gpsHome">Home</button></div>
+    <div class="row"><label>Speed <input id="gpsMps" type="number" min="0.1" step="0.1" value="1.5" class="n"> m/s</label>
+      <label>Satellites <input id="gpsSats" type="number" min="0" max="40" value="9" class="n"></label>
+      <label title="Each reading wanders by up to this much, like a real GPS">Wander <input id="gpsErr" type="number" min="0" value="0" class="n"> m</label></div>
+    <p class="dim">Travelling runs at 30 times normal speed or more, so you don't have to wait. The app still sees a believable speed.</p>
+  </div>
+
+  <div class="tool" data-panel="nodes" hidden>
+    <div class="row"><b><span id="nodeN"></span> nodes</b><span class="dim">The app's contact list. Packets travel through the repeaters and rooms.</span></div>
+    <div class="row"><button id="nodeAdd">Add one here</button><button id="nodeRnd">Add 25 random</button><button id="nodeReset">Back to the demo mesh</button></div>
+    <div class="scroll"><table><thead><tr><th>Name</th><th>Hash</th><th>Type</th><th>Latitude</th><th>Longitude</th><th></th></tr></thead><tbody id="nodes"></tbody></table></div><div class="dim" id="nodeMore"></div>
+  </div>
+
+  <div class="tool" data-panel="time" hidden>
+    <div class="row"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="5" value="0"><span class="val" id="speedV"></span></div>
+    <div class="row"><label>Set the clock <input id="clockSet" type="datetime-local"></label><button id="clock3">+3 hours</button><label><input id="night" type="checkbox"> Night</label></div>
+    <div class="row">Screen off for <button data-skip="600">10 min</button><button data-skip="3600">1 hour</button><button data-skip="86400">1 day</button></div>
+    <p class="dim">With the screen off, time passes and packets arrive, but the app doesn't run.</p>
+  </div>
+
+  <div class="tool" data-panel="dev" hidden>
+    <div class="row"><label for="batt">Battery</label><input id="batt" type="range" min="0" max="100" value="71"><span class="val" id="battV"></span><label><input id="charging" type="checkbox"> Charging</label></div>
+    <h3>Home screen widget</h3><div class="widget" id="widget"><div class="t">This app hasn't shown one</div></div>
+    <h3>How hard the app is working</h3><div class="meter"><div id="budget"></div></div><div class="stat" id="stats"></div>
+    <h3>What the app has saved</h3><pre id="saved" tabindex="0"></pre>
+  </div>
+</section>
 </main>
 
-<script type="module">
-import { LuaFactory } from 'https://cdn.jsdelivr.net/npm/wasmoon@1.16.0/+esm';
+<dialog id="newDlg"><form method="dialog"><h2>New app</h2>
+  <label>Short name <input id="newId" maxlength="20" placeholder="myapp" autocomplete="off"></label><p class="dim">Small letters, numbers and _ only. It becomes the file name.</p>
+  <label>Start from <select id="newFrom"></select></label><p id="newErr" class="bad" role="alert"></p>
+  <div class="row"><span class="gap"></span><button value="no" formnovalidate>Cancel</button><button value="yes" id="newOk" class="primary">Create</button></div></form></dialog>
 
-const S = 2, W = 320, H = 240, BAR = 22, BODY_H = H - BAR;
-const ROW = 29;                            // a wada.ui.list row on the device: 12 px text, 6 px padding, 2 px gap
-// The firmware keeps every canvas's pixels until the app closes: ui.clear() removes the widget, not the
-// memory. On the device it runs out; here it is counted and logged, a line for every further megabyte.
-let cvHeld = 0, cvMade = 0;
-const screen = document.getElementById('screen');
-const ctx = screen.getContext('2d');
-ctx.setTransform(S, 0, 0, S, 0, 0);
-const $ = id => document.getElementById(id);
-const FONT = 'system-ui, -apple-system, Segoe UI, sans-serif';
-// the firmware has three app font sizes: up to 12 -> 12, up to 14 -> 14, under 20 -> 16 (luaHostFontForSize)
-const fwSize = s => { s = s || 14; return s <= 12 ? 12 : s <= 14 ? 14 : s < 20 ? 16 : s; };
-const font = (size, bold) => `${bold ? 600 : 400} ${fwSize(size)}px ${FONT}`;
-const col = c => (c === undefined || c === null) ? '#fff' : '#' + ((c >>> 0) & 0xffffff).toString(16).padStart(6, '0');
-
-// ---------- log ----------
-function log(msg, cls) {
-  const el = $('log'), d = document.createElement('div');
-  if (cls) d.className = cls;
-  const t = new Date(epoch() * 1000).toTimeString().slice(0, 8);
-  d.textContent = `${t}  ${msg}`;
-  el.appendChild(d); el.scrollTop = el.scrollHeight;
-  while (el.childNodes.length > 300) el.removeChild(el.firstChild);
-}
-
-// ---------- emulated clock ----------
-const SPEEDS = [1, 5, 30, 60, 300, 1800];
-let simMs = 0, lastReal = performance.now(), speed = 1;
-const baseEpoch = Math.floor(Date.now() / 1000);
-let epochSkip = 0;
-let travel = null;   // a GPS journey in progress: { lat, lon, mps, label } (see GPS & game)
-const epoch = () => baseEpoch + Math.floor(simMs / 1000) + epochSkip;
-window.skipClock = s => { epochSkip += s; };
-window.noTouch = false;
-
-// ---------- device stats ----------
-const stats = { rssi: -112, noise: -118, rx_air_s: 0, tx_air_s: 0, rx_pkts: 0, rx_err: 0, tx_budget_ms: 0,
-  rx_events: 0, rx_dropped: 0, tx_pkts: 0, freq: 869.618, bw: 62.5, sf: 8, duty_pct: 0 };
-// Demo mesh placed in a neutral area (the Lake District), never the user's own location
-const HOME = { lat: 54.43, lon: -3.05 };
-const near = (dlat, dlon) => ({ lat: HOME.lat + dlat, lon: HOME.lon + dlon });
-const repeaters = [
-  { name: 'Hilltop Rptr', hash: 'c5', ...near(0.11, -0.16) }, { name: 'Harbour Rptr', hash: '12', ...near(-0.12, -0.3) },
-  { name: 'Town Hall', hash: '7e', ...near(0.02, 0.12) }, { name: 'Ridge North', hash: 'a3', ...near(0.19, 0.05) },
-  { name: 'Beacon Hill', hash: '4f', ...near(-0.07, 0.24) },
-];
-window.__repeaters = repeaters;   // console access for testing (e.g. long names)
-let maxOps = 0, lastOps = {};
-
-// ---------- widgets ----------
-let widgets = [], nextId = 1;
-const byId = id => widgets.find(w => w.id === id);
-function measure(t, size, bold) { ctx.font = font(size, bold); return ctx.measureText(t).width; }
-function wrap(t, width, size) {
-  ctx.font = font(size);
-  const out = [];
-  for (const para of String(t).split('\n')) {
-    let line = '';
-    for (const word of para.split(' ')) {
-      const test = line ? line + ' ' + word : word;
-      if (width && ctx.measureText(test).width > width && line) { out.push(line); line = word; } else line = test;
-    }
-    out.push(line);
-  }
-  return out;
-}
-
-function newWidget(kind, text, a, b, c, d, e, f) {
-  const w = { id: nextId++, kind, text, x: a || 0, y: b || 0 };
-  if (kind === 'label') Object.assign(w, { size: c || 14, color: d, bold: !!e });
-  if (kind === 'button') Object.assign(w, { w: c, h: d });
-  if (kind === 'panel') Object.assign(w, { w: c, h: d, fill: e, radius: f });
-  if (kind === 'list') Object.assign(w, { w: c, h: d, rows: [], sel: 0, scroll: 0 });
-  if (kind === 'chart') Object.assign(w, { x: 0, y: 0, w: W, h: 80, pts: [] });
-  if (kind === 'canvas') {
-    const cw = Math.min(c, 480), ch = Math.min(d, 480);
-    const off = document.createElement('canvas');
-    off.width = cw * S; off.height = ch * S;
-    const octx = off.getContext('2d'); octx.setTransform(S, 0, 0, S, 0, 0);
-    Object.assign(w, { w: cw, h: ch, off, octx });
-    const was = cvHeld; cvHeld += cw * ch * 2; cvMade++;
-    if (Math.floor(cvHeld / 1048576) > Math.floor(was / 1048576))
-      log(`WARN canvas memory: ${(cvHeld / 1048576).toFixed(1)} MB held by ${cvMade} canvases until the app closes (reuse one; ui.clear() does not free them)`, 'warn');
-    window.__canvas = { bytes: cvHeld, made: cvMade };
-  }
-  if (kind === 'map') Object.assign(w, { w: c, h: d, lat: 0, lon: 0, zoom: 10, markers: [], lines: [] });
-  widgets.push(w);
-  return w.id;
-}
-
-// ---------- slippy-map maths (Web Mercator, 256 px tiles) ----------
-const lon2px = (lon, z) => (lon + 180) / 360 * 256 * 2 ** z;
-const lat2px = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 256 * 2 ** z; };
-const px2lon = (x, z) => x / (256 * 2 ** z) * 360 - 180;
-const px2lat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / (256 * 2 ** z); return 180 / Math.PI * Math.atan(Math.sinh(n)); };
-function mapProj(w, lat, lon) { return { x: lon2px(lon, w.zoom) - lon2px(w.lon, w.zoom) + w.w / 2, y: lat2px(lat, w.zoom) - lat2px(w.lat, w.zoom) + w.h / 2 }; }
-const tileCache = new Map();
-function tile(z, x, y) {
-  const k = `${z}/${x}/${y}`;
-  if (!tileCache.has(k)) { const img = new Image(); img.crossOrigin = 'anonymous'; img.src = `https://tile.openstreetmap.org/${k}.png`; tileCache.set(k, img); }   // CORS: screens can be saved as images
-  return tileCache.get(k);
-}
-function visibleTiles(w) {
-  const cx = lon2px(w.lon, w.zoom), cy = lat2px(w.lat, w.zoom), n = 2 ** w.zoom, out = [];
-  for (let tx = Math.floor((cx - w.w / 2) / 256); tx <= Math.floor((cx + w.w / 2) / 256); tx++)
-    for (let ty = Math.floor((cy - w.h / 2) / 256); ty <= Math.floor((cy + w.h / 2) / 256); ty++)
-      if (ty >= 0 && ty < n) out.push({ tx, ty, img: tile(w.zoom, ((tx % n) + n) % n, ty), sx: tx * 256 - cx + w.w / 2, sy: ty * 256 - cy + w.h / 2 });
-  return out;
-}
-
-function widgetOp(id, op, a, b, c, d, e, f) {
-  const w = byId(id); if (!w) return null;
-  if (w.kind === 'map') switch (op) {
-    case 'center': if (a !== undefined) { w.lat = a; w.lon = b; } if (c !== undefined) w.zoom = Math.max(1, Math.min(19, c | 0)); return null;
-    case 'getzoom': return w.zoom;
-    case 'marker': { const p = mapProj(w, a, b); if (p.x < 0 || p.y < 0 || p.x > w.w || p.y > w.h) return 0;
-      w.markers.push({ lat: a, lon: b, color: c, size: d || 4 }); return 1; }
-    case 'mline': w.lines.push({ a, b, c, d, color: e, width: f || 1 }); return null;
-    case 'mclear': w.markers = []; w.lines = []; return null;
-    case 'proj': { const p = mapProj(w, a, b); return `${p.x.toFixed(1)},${p.y.toFixed(1)}`; }
-    case 'unproj': { const x = lon2px(w.lon, w.zoom) + a - w.w / 2, y = lat2px(w.lat, w.zoom) + b - w.h / 2;
-      return `${px2lat(y, w.zoom).toFixed(6)},${px2lon(x, w.zoom).toFixed(6)}`; }
-    case 'tiles': return visibleTiles(w).filter(t => t.img.complete && t.img.naturalWidth).length;
-    case 'remove': widgets = widgets.filter(x => x !== w); return null;
-  }
-  switch (op) {
-    case 'set': if (w.kind === 'list') { if (w.rows[a - 1]) w.rows[a - 1].text = b; } else w.text = a; break;
-    case 'color': if (w.kind === 'list') { if (w.rows[a - 1]) w.rows[a - 1].color = b; } else if (w.kind === 'panel') w.fill = a; else w.color = a; break;
-    case 'pos': w.x = a; w.y = b; break;
-    case 'bg': w.bg = a; w.border = b; break;
-    case 'width': w.width = a; w.align = b; break;
-    case 'size': w.w = a; if (b !== undefined && b !== null) w.h = b; break;
-    case 'press': w.pressable = true; break;
-    case 'remove': widgets = widgets.filter(x => x !== w); break;
-    case 'add': w.rows.push({ text: a }); return w.rows.length;
-    case 'select': w.sel = a; break;
-    case 'selected': return w.sel;
-    case 'count': return w.rows.length;
-    case 'clear': w.rows = []; w.sel = 0; w.scroll = 0; break;
-    case 'push': w.pts.push(a); if (w.pts.length > 120) w.pts.shift(); break;
-    case 'clearpts': w.pts = []; break;
-    case 'range': w.min = a; w.max = b; break;
-  }
-  return null;
-}
-
-function rrect(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r || 0) : g.rect(x, y, w, h); }
-
-function canvasOp(id, op, a, b, c, d, e, f, g) {
-  const args = [a, b, c, d, e, f, g];
-  const textArg = op === 'text' ? 2 : -1;
-  for (let i = 0; i < args.length; i++)
-    if (i !== textArg && typeof args[i] === 'number' && !Number.isInteger(args[i]))
-      return `canvas:${op} argument #${i + 1} is ${args[i]}: pass whole pixels (math.floor)`;
-  const w = byId(id); if (!w) return;
-  const o = w.octx;
-  switch (op) {
-    case 'fill': o.fillStyle = col(a); o.fillRect(0, 0, w.w, w.h); break;
-    case 'rect':
-      if (f === false) { o.strokeStyle = col(e); o.lineWidth = 1; rrect(o, a + .5, b + .5, c - 1, d - 1, g); o.stroke(); }
-      else { o.fillStyle = col(e); rrect(o, a, b, c, d, g); o.fill(); }
-      break;
-    case 'line': o.strokeStyle = col(e); o.lineWidth = f || 1; o.lineCap = 'round'; o.beginPath(); o.moveTo(a, b); o.lineTo(c, d); o.stroke(); break;
-    case 'circle': o.fillStyle = col(d); o.beginPath(); o.arc(a, b, Math.max(0, c), 0, Math.PI * 2); o.fill(); break;
-    case 'text': o.fillStyle = col(d); o.font = font(e); o.textBaseline = 'top'; o.fillText(String(c), a, b); break;
-    case 'pos': w.x = a; w.y = b; break;
-  }
-}
-
-// ---------- composite ----------
-let toasts = [], appOpen = false, crashed = false;
-function drawScreen() {
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-  // status bar
-  ctx.fillStyle = '#0c0e12'; ctx.fillRect(0, 0, W, BAR);
-  ctx.fillStyle = '#8a919c'; ctx.font = font(12); ctx.textBaseline = 'middle';
-  const d = new Date(epoch() * 1000);
-  const hh = $('night').checked ? '02' : String(d.getHours()).padStart(2, '0');
-  ctx.fillText(`${hh}:${String(d.getMinutes()).padStart(2, '0')}`, 8, BAR / 2);
-  ctx.fillText(currentApp || '', 60, BAR / 2);
-  ctx.fillText('71%', W - 34, BAR / 2);
-
-  ctx.save(); ctx.translate(0, BAR);
-  ctx.beginPath(); ctx.rect(0, 0, W, BODY_H); ctx.clip();
-  if (!appOpen) {
-    ctx.fillStyle = '#8a919c'; ctx.font = font(14); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-    ctx.fillText(crashed ? 'App closed after an error (see log)' : 'App closed. Click "Open app".', W / 2, BODY_H / 2);
-    ctx.textAlign = 'left';
-  }
-  for (const w of widgets) drawWidget(w);
-  if (window.noTouch && appOpen && !L('__has_input')()) {      // M9 mode: the firmware's focus cursor
-    const t = focusTargets(), f = t[focusI % (t.length || 1)];
-    if (f) { ctx.strokeStyle = '#42F5A7'; ctx.lineWidth = 2; rrect(ctx, f.x + 1, f.y + 1, f.ww - 2, f.hh - 2, 6); ctx.stroke(); }
-  }
-  ctx.restore();
-
-  // toasts
-  toasts = toasts.filter(t => performance.now() < t.until);
-  toasts.slice(-2).forEach((t, i) => {
-    ctx.font = font(12); const tw = Math.min(W - 20, ctx.measureText(t.msg).width + 20);
-    const y = H - 30 - i * 26;
-    ctx.fillStyle = '#2a2f38ee'; rrect(ctx, (W - tw) / 2, y, tw, 22, 11); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-    ctx.fillText(t.msg, W / 2, y + 11, W - 30); ctx.textAlign = 'left';
-  });
-}
-
-function drawWidget(w) {
-  ctx.textBaseline = 'top';
-  switch (w.kind) {
-    case 'map': {
-      ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip();
-      ctx.fillStyle = '#1a1d24'; ctx.fillRect(w.x, w.y, w.w, w.h);
-      ctx.filter = 'invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9)';   // night mode, as the device follows it
-      for (const t of visibleTiles(w)) if (t.img.complete && t.img.naturalWidth) ctx.drawImage(t.img, w.x + t.sx, w.y + t.sy, 256, 256);
-      ctx.filter = 'none';
-      for (const l of w.lines) {
-        const p = mapProj(w, l.a, l.b), q = mapProj(w, l.c, l.d);
-        ctx.strokeStyle = col(l.color); ctx.lineWidth = l.width; ctx.beginPath();
-        ctx.moveTo(w.x + p.x, w.y + p.y); ctx.lineTo(w.x + q.x, w.y + q.y); ctx.stroke();
-      }
-      for (const m of w.markers) {
-        const p = mapProj(w, m.lat, m.lon);
-        // size = diameter in px, plain filled dot (the Meshling is built from these)
-        ctx.fillStyle = col(m.color); ctx.beginPath(); ctx.arc(w.x + p.x, w.y + p.y, Math.max(0.75, m.size / 2), 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.font = font(9); ctx.fillStyle = '#ffffffaa'; ctx.textBaseline = 'bottom';
-      ctx.fillText('© OpenStreetMap contributors', w.x + w.w - 128, w.y + w.h - 2);
-      ctx.restore(); break;
-    }
-    case 'canvas': ctx.drawImage(w.off, w.x, w.y, w.w, w.h); break;
-    case 'panel': ctx.fillStyle = col(w.fill); rrect(ctx, w.x, w.y, w.w, w.h, w.radius); ctx.fill();
-      ctx.strokeStyle = '#2a2f38'; ctx.stroke(); break;
-    case 'label': {
-      ctx.fillStyle = col(w.color ?? 0xf2f4f7); ctx.font = font(w.size, w.bold);
-      const lines = w.width ? wrap(w.text, w.width, w.size) : [w.text];
-      lines.forEach((ln, i) => {
-        let x = w.x;
-        if (w.width && w.align === 'center') x += (w.width - ctx.measureText(ln).width) / 2;
-        if (w.width && w.align === 'right') x += w.width - ctx.measureText(ln).width;
-        ctx.fillText(ln, x, w.y + i * (w.size + 4));
-      });
-      break;
-    }
-    case 'button':
-      ctx.fillStyle = col(w.bg ?? 0x222833); rrect(ctx, w.x, w.y, w.w, w.h, 6); ctx.fill();
-      ctx.strokeStyle = col(w.border ?? 0x3a414d); ctx.stroke();
-      ctx.fillStyle = col(w.color ?? 0xf2f4f7); ctx.font = font(14); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(w.text, w.x + w.w / 2, w.y + w.h / 2); ctx.textAlign = 'left'; break;
-    case 'list': {
-      ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip();
-      w.rows.forEach((r, i) => {
-        const y = w.y + i * ROW - w.scroll;
-        if (i + 1 === w.sel) { ctx.fillStyle = '#1f3b39'; ctx.fillRect(w.x, y, w.w, ROW); }
-        ctx.fillStyle = col(r.color ?? 0xf2f4f7); ctx.font = font(14); ctx.textBaseline = 'middle';
-        ctx.fillText(r.text, w.x + 8, y + 14, w.w - 16);
-        ctx.fillStyle = '#1c2028'; ctx.fillRect(w.x, y + ROW - 1, w.w, 1);
-      });
-      ctx.restore(); break;
-    }
-    case 'chart': {
-      if (w.pts.length < 2) break;
-      const lo = w.min ?? Math.min(...w.pts), hi = w.max ?? Math.max(...w.pts), span = (hi - lo) || 1;
-      ctx.strokeStyle = '#3dd6c6'; ctx.lineWidth = 2; ctx.beginPath();
-      w.pts.forEach((v, i) => { const x = w.x + i * w.w / (w.pts.length - 1), y = w.y + w.h - (v - lo) / span * w.h; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-      ctx.stroke(); break;
-    }
-  }
-}
-
-// ---------- Lua engine ----------
-const factory = new LuaFactory('https://cdn.jsdelivr.net/npm/wasmoon@1.16.0/dist/glue.wasm');
-const lua = await factory.createEngine();
-const G0 = lua.global;
-// wasmoon chokes on a null return; hand Lua undefined (nil) instead
-const G = { set: (k, fn) => G0.set(k, (...a) => { const r = fn(...a); return r === null ? undefined : r; }), get: k => G0.get(k) };
-let currentApp = null;
-const storeKey = (app, k) => `wada:${app}:${k}`;
-
-G.set('JS_new', (kind, text, a, b, c, d, e, f) => newWidget(kind, text, a, b, c, d, e, f));
-// window.__mapOps counts map calls by kind (marker, line, clear, center...), to compare app versions
-window.__mapOps = {};
-G.set('JS_w', (id, op, ...r) => { window.__mapOps[op] = (window.__mapOps[op] || 0) + 1; return widgetOp(id, op, ...r); });
-// window.__cvOps counts canvas draw calls by kind, to compare how heavy a frame is
-window.__cvOps = {};
-G.set('JS_cv', (id, op, a, b, c, d, e, f, g) => { window.__cvOps[op] = (window.__cvOps[op] || 0) + 1; return canvasOp(id, op, a, b, c, d, e, f, g); });
-G.set('JS_clear', () => { widgets = []; focusI = 0; });
-G.set('JS_notouch', () => !!window.noTouch);
-G.set('JS_oldfw', () => !!window.oldFw);
-G.set('JS_textw', (t, size) => Math.round(measure(t, size)));
-G.set('JS_textlines', (t, width, size) => wrap(t, width, size).length);
-G.set('JS_input', (title, initial, max) => { const r = prompt(title, initial); return r === null ? null : r.slice(0, max); });
-G.set('JS_confirm', msg => { const ok = confirm(`Permission request\n\n${msg}\n\nAllow?`); log(`permission "${msg}": ${ok ? 'allowed' : 'denied'}`); return ok; });
-G.set('JS_toast', m => { toasts.push({ msg: m, until: performance.now() + 2200 }); log('toast: ' + m); });
-G.set('JS_log', m => log(m, String(m).startsWith('WARN') ? 'warn' : ''));
-G.set('JS_error', (where, msg) => { log(`ERROR in ${where}: ${msg}`, 'err'); crashed = true; toasts.push({ msg: 'App error: closed', until: performance.now() + 3000 }); closeApp(true); });
-G.set('JS_ops', (name, n) => { lastOps[name] = n; if (n > maxOps) maxOps = n; });
-G.set('JS_millis', () => Math.floor(simMs));
-G.set('JS_epoch', () => epoch());
-G.set('JS_dt', () => { const d = new Date(epoch() * 1000); const h = $('night').checked ? 2 : d.getHours();
-  return `${d.getFullYear()} ${d.getMonth() + 1} ${d.getDate()} ${h} ${d.getMinutes()} ${d.getSeconds()} ${d.getDay()}`; });
-G.set('JS_sget', (app, k) => localStorage.getItem(storeKey(app, k)));
-G.set('JS_sset', (app, k, v) => localStorage.setItem(storeKey(app, k), v));
-G.set('JS_sdel', (app, k) => localStorage.removeItem(storeKey(app, k)));
-G.set('JS_fget', (app, n) => localStorage.getItem(storeKey(app, 'file:' + n)));
-G.set('JS_fset', (app, n, v) => v == null ? localStorage.removeItem(storeKey(app, 'file:' + n)) : localStorage.setItem(storeKey(app, 'file:' + n), v));
-G.set('JS_stat', k => stats[k]);
-G.set('JS_contact_count', () => repeaters.length);
-const e6 = v => Math.round(v * 1e6);
-G.set('JS_contact', i => { const r = repeaters[i]; return `${r.name}|${r.hash}c0ffee|2|60|${e6(r.lat)}|${e6(r.lon)}`; });
-G.set('JS_self', () => `${e6(HOME.lat)},${e6(HOME.lon)}`);
-G.set('JS_tx', (kind, target, text) => {
-  stats.tx_pkts++; log(`TX ${kind} → ${target}${text ? ': ' + text : ''}`, 'tx');
-  // Mesh Turf catch-up: a fake nearby player answers a sync with a few zone updates
-  if (target === GAME && /^\[MT1\] ask /.test(text)) setTimeout(() => $('rivalMap').click(), 3000 + Math.random() * 3000);
-  if (target === '#qrz') hamHear(text);
-});
-G.set('JS_widget', (title, value, line, bar, spark) => {
-  $('widget').innerHTML = '';
-  if (!title && !value) { $('widget').innerHTML = '<div class="t">cleared</div>'; return; }
-  const add = (cls, t) => { const d = document.createElement('div'); d.className = cls; d.textContent = t; $('widget').appendChild(d); };
-  add('t', title || currentApp); add('v', value); add('l', line);
-  const pts = (spark || '').split(',').filter(Boolean).map(Number);
-  if (bar >= 0) { const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = `<div style="width:${Math.round(bar * 100)}%"></div>`; $('widget').appendChild(b); }
-  else if (pts.length >= 2) {   // "a curve fitted to their own range"
-    const lo = Math.min(...pts), hi = Math.max(...pts), span = (hi - lo) || 1;
-    const xy = pts.map((v, i) => `${(i / (pts.length - 1) * 300).toFixed(1)},${(26 - (v - lo) / span * 22).toFixed(1)}`).join(' ');
-    const d = document.createElement('div');
-    d.innerHTML = `<svg viewBox="0 0 300 30" width="100%" height="30" preserveAspectRatio="none"><polyline points="${xy}" fill="none" stroke="#3dd6c6" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
-    $('widget').appendChild(d);
-  }
-});
-
-await lua.doString(await (await fetch('wada_shim.lua', { cache: 'no-store' })).text());
-// same quirk going into Lua: pass undefined (nil), never null; and never let a throw kill the loop
-const L = name => (...a) => {
-  try { return G.get(name)(...a.map(v => v === null ? undefined : v)); }
-  catch (e) { log(`host error in ${name}: ${e.message}`, 'err'); console.error(e); }
-};
-
-// ---------- app lifecycle ----------
-async function openApp() {
-  widgets = []; crashed = false;
-  const src = await (await fetch(`../apps/${currentApp}.lua`, { cache: 'no-store' })).text();
-  if (!L('__load')(currentApp, src)) { appOpen = false; updateOpenBtn(); return; }
-  appOpen = true; updateOpenBtn();
-  L('__open')(W, BODY_H);
-  log(`opened ${currentApp}.lua`);
-}
-function closeApp(fromError) {
-  if (appOpen && !fromError) L('__close')();
-  appOpen = false; widgets = []; cvHeld = cvMade = 0; updateOpenBtn();
-  if (!fromError) log(`closed ${currentApp}`);
-}
-function updateOpenBtn() { $('toggleOpen').textContent = appOpen ? 'Close app' : 'Open app'; }
-
-$('toggleOpen').onclick = () => appOpen ? closeApp() : openApp();
-$('reload').onclick = async () => { closeApp(); await openApp(); screen.focus(); };
-$('resetData').onclick = async () => {
-  if (!confirm(`Forget all saved data for "${currentApp}"?`)) return;
-  closeApp();
-  Object.keys(localStorage).filter(k => k.startsWith(`wada:${currentApp}:`)).forEach(k => localStorage.removeItem(k));
-  log(`reset data for ${currentApp}`); await openApp();
-};
-
-// discover apps from the folder listing
-const listing = await (await fetch('../apps/', { cache: 'no-store' })).text();
-const apps = [...listing.matchAll(/href="([\w-]+)\.lua"/g)].map(m => m[1]);
-for (const a of apps) { const o = document.createElement('option'); o.value = o.textContent = a; $('appSel').appendChild(o); }
-currentApp = new URLSearchParams(location.search).get('app') || (apps.includes('hello_caps') ? 'hello_caps' : apps[0]);
-$('appSel').value = currentApp;
-$('appSel').onchange = async e => { closeApp(); currentApp = e.target.value; await openApp(); screen.focus(); };
-
-// ---------- traffic ----------
-const hex = n => Array.from({ length: n }, () => '0123456789abcdef'[Math.random() * 16 | 0]).join('');
-const pick = a => a[Math.random() * a.length | 0];
-function packet(kind, deliver = true) {
-  stats.rx_pkts++; stats.rx_events++;
-  if (Math.random() < 0.03) stats.rx_err++;
-  const hops = Math.random() < 0.15 ? 0 : 1 + (Math.random() * 4 | 0);
-  const rssi = -80 - (Math.random() * 40 | 0), snr = Math.round((Math.random() * 20 - 12) * 4) / 4;
-  stats.rssi = rssi; stats.rx_air_s += 0.3;
-  if (!deliver || !appOpen) return;
-  // a flood's path: distinct repeaters, first one first; last_hop is the one our radio heard
-  const pool = [...repeaters].sort(() => Math.random() - 0.5);
-  const path = pool.slice(0, Math.min(hops, pool.length)).map(r => r.hash);
-  const hop = path.length ? path[path.length - 1] : null;
-  L('__packet')(rssi, snr, path.length, hop, kind === 'advert' ? hex(8) : null, path.length ? 1 : 2, path.join(','));
-}
-document.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => {
-  const k = b.dataset.pk;
-  if (k === 'new') {
-    const r = { name: `Rptr ${repeaters.length + 1}`, hash: hex(2), ...near((Math.random() - .5) * .4, (Math.random() - .5) * .6) }; repeaters.push(r);
-    log(`new repeater ${r.hash} joins the mesh`);
-    stats.rx_pkts++; if (appOpen) L('__packet')(-105, -2, 1, r.hash, hex(8), 1, r.hash);
-  } else if (k === 'burst') { for (let i = 0; i < 20; i++) packet(Math.random() < .2 ? 'advert' : 'pkt'); }
-  else if (k === 'route') {           // one flood through up to 5 repeaters, to watch the whole hop chain
-    stats.rx_pkts++;
-    const path = [...repeaters].sort(() => Math.random() - 0.5).slice(0, 5).map(r => r.hash);
-    log('flood via ' + path.join(' > ') + ' > me');
-    if (appOpen) L('__packet')(-108, -4, path.length, path[path.length - 1], null, 1, path.join(','));
-  }
-  else packet(k);
-  screen.focus();
-});
-$('msgCh').onclick = () => { const t = prompt('Channel message text', 'hello mesh'); if (t !== null && appOpen) L('__message')('channel', 'Public', 'Friend', t); };
-$('msgDm').onclick = () => { const t = prompt('DM text', 'hi there'); if (t !== null && appOpen) L('__message')('dm', '', 'Friend', t); };
-
-// ---------- custom message: any text, channel, sender and path, as the app's on_message sees it ----------
-// Read permissions: the firmware never prompts for these; they are switches in Settings > App permissions
-G.set('JS_readperm', kind => kind === 'channel' ? $('permCh').checked : $('permDm').checked);
-const CM_MAX = 160;                       // MeshCore's channel line, "Sender: text", is cut at 160 characters
-const cmRoom = () => CM_MAX - $('cmFrom').value.length - 2;
-function cmLen() {
-  const n = $('cmText').value.length, ch = $('cmKind').value === 'channel';
-  $('cmLen').textContent = ch ? `${n}/${cmRoom()}` : `${n}`;
-  $('cmLen').classList.toggle('over', ch && n > cmRoom());
-  $('cmLen').title = ch ? `On air the line is "${$('cmFrom').value}: text", at most ${CM_MAX} characters` : '';
-}
-function cmChannels() {
-  $('cmChans').innerHTML = '';
-  for (const c of chanList().split(',')) { const o = document.createElement('option'); o.value = c; $('cmChans').appendChild(o); }
-}
-const cmHistKey = 'wada-emu:cm-history';
-function cmHistory(add) {
-  let h = []; try { h = JSON.parse(localStorage.getItem(cmHistKey)) || []; } catch {}
-  if (add) { h = [add, ...h.filter(x => x !== add)].slice(0, 12); localStorage.setItem(cmHistKey, JSON.stringify(h)); }
-  $('cmHist').innerHTML = '';
-  for (const t of h) { const o = document.createElement('option'); o.value = t; $('cmHist').appendChild(o); }
-}
-let cmLast = null;
-function cmDeliver(m) {
-  const where = m.kind === 'channel' ? `on ${m.chan}` : 'by DM';
-  if (!appOpen) { log(`custom message not delivered: the app is closed (a device drops it too)`, 'warn'); return; }
-  log(`${m.from} ${where}${m.path ? ' via ' + m.path : ''}: ${m.text}`);
-  const hops = (m.kind === 'dm' && !m.path) ? -1 : m.path.split(',').filter(Boolean).length;
-  L('__message')(m.kind, m.kind === 'channel' ? m.chan : '', m.from, m.text, hops, m.path);
-  screen.focus();
-}
-$('cmSend').onclick = () => {
-  let text = $('cmText').value;
-  if (!text) { $('cmText').focus(); return; }
-  const kind = $('cmKind').value;
-  if (kind === 'channel' && $('cmCap').checked && text.length > cmRoom()) {
-    log(`cut to ${cmRoom()} characters, as the radio would (${text.length} typed)`, 'warn');
-    text = text.slice(0, cmRoom());
-  }
-  cmHistory($('cmText').value);
-  cmLast = { kind, chan: $('cmChan').value.trim() || 'Public', from: $('cmFrom').value.trim() || 'Friend',
-             path: $('cmPath').value.replace(/\s+/g, '').toLowerCase(), text };
-  cmDeliver(cmLast);
-};
-$('cmAgain').onclick = () => cmLast ? cmDeliver(cmLast) : log('no custom message sent yet', 'warn');
-$('cmText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('cmSend').click(); } });
-for (const id of ['cmText', 'cmFrom', 'cmKind']) $(id).addEventListener('input', cmLen);
-$('cmKind').onchange = () => { $('cmChan').disabled = $('cmKind').value === 'dm'; cmLen(); };
-$('cmChan').addEventListener('focus', cmChannels);
-cmHistory(); cmLen();
-
-// ---------- GPS & game (Mesh Turf test helpers) ----------
-const gps = { lat: HOME.lat, lon: HOME.lon };
-function showGps() { $('gpsV').textContent = $('gpsOn').checked ? `${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}  ${maiden(gps.lat, gps.lon)}` : 'no fix'; }
-G.set('JS_gps', () => $('gpsOn').checked ? `${e6(gps.lat)},${e6(gps.lon)},9` : '');
-const GAME = 'TurfCrew';                        // Mesh Turf's private game channel
-function chanList() { return 'Public,#test,#meshturf,#qrz,Family' + ($('chanOn').checked ? ',' + GAME : ''); }
-G.set('JS_channels', chanList);
-$('gpsOn').onchange = showGps;
-// moving: a journey in simulated time, so the app sees believable speeds between fixes
-const metres = (a, b) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * Math.cos(a.lat * Math.PI / 180));
-function stepTravel(sec) {
-  const d = metres(gps, travel), step = travel.mps * sec;
-  if (d <= step) { gps.lat = travel.lat; gps.lon = travel.lon; log(`arrived: ${travel.label}`); travel = null; }
-  else { const f = step / d; gps.lat += (travel.lat - gps.lat) * f; gps.lon += (travel.lon - gps.lon) * f; }
-  showGps();
-}
-function goTo(lat, lon, mps, label) { travel = { lat, lon, mps, label }; log(`travelling: ${label} (${Math.round(metres(gps, travel))} m)`); screen.focus(); }
-document.querySelectorAll('[data-walk]').forEach(b => b.onclick = () => {
-  const br = +b.dataset.walk * Math.PI / 180, d = 100;
-  goTo(gps.lat + d * Math.cos(br) / 111320, gps.lon + d * Math.sin(br) / (111320 * Math.cos(gps.lat * Math.PI / 180)), 1.5, 'walk 100 m');
-});
-$('gpsHome').onclick = () => goTo(HOME.lat, HOME.lon, 15, 'home');
-function pinPos() {
-  const v = String(localStorage.getItem(storeKey(currentApp, 'pin')) || '');
-  const m = v.match(/(-?\d+),(-?\d+)/);
-  if (!m) { log('no pin saved by this app (store key "pin")', 'warn'); return null; }
-  return { lat: +m[1] / 1e6 + (Math.random() - .5) * 0.0001, lon: +m[2] / 1e6 + (Math.random() - .5) * 0.00015 };
-}
-$('gpsPin').onclick = () => { const p = pinPos(); if (p) goTo(p.lat, p.lon, 15, 'the pin'); };
-$('gpsTele').onclick = () => {
-  const p = pinPos(); if (!p) return;
-  travel = null; gps.lat = p.lat; gps.lon = p.lon; log('GPS teleported to the pin (cheat)', 'warn'); showGps(); screen.focus();
-};
-function maiden(lat, lon) {    // 8 characters, as Mesh Turf 0.7 (whole zone steps, like the app)
-  const X = Math.floor((lon + 180) * 120), Y = Math.floor((lat + 90) * 240);
-  const A = c => String.fromCharCode(65 + c), a = c => String.fromCharCode(97 + c);
-  return A(Math.floor(X / 2400)) + A(Math.floor(Y / 2400)) + Math.floor((X % 2400) / 240) + Math.floor((Y % 2400) / 240)
-       + a(Math.floor((X % 240) / 10)) + a(Math.floor((Y % 240) / 10)) + (X % 10) + (Y % 10);
-}
-const MT_EPOCH = 1704067200;  // 2024-01-01, Mesh Turf's time base (minutes, base 36)
-const mtNow = () => Math.floor((epoch() - MT_EPOCH) / 60).toString(36);
-// fake players: a fixed id each (as from their radio's key), like real ones
-const RIVALS = [['Kestrel', 'RED', 'c0a1'], ['Otter', 'BLUE', 'a3f2'], ['Fellrunner', 'RED', '7e19'], ['Heron', 'BLUE', 'b85e']];
-// Mesh Turf's 4-hex check code (the same small sums as sig() in meshturf.lua)
-function mtSig(body) {
-  const s = 'MeshTurf/1' + body; let h1 = 7, h2 = 11;
-  for (const ch of new TextEncoder().encode(s)) { h1 = (h1 * 131 + ch) % 65521; h2 = (h2 * 137 + ch + h1) % 65519; }
-  return ((h1 ^ h2) & 0xFFFF).toString(16).padStart(4, '0');
-}
-function nearZone() {     // a zone next to yours (a rival's pushes must be reachable from their last one)
-  return maiden(gps.lat + (Math.random() - .5) * 6 / 240, gps.lon + (Math.random() - .5) * 6 / 120);   // within ~3 zones
-}
-function rivalSay(name, t) { log(`${name} on ${GAME}: ${t}`); if (appOpen) L('__message')('channel', GAME, name, t); screen.focus(); }
-$('rival').onclick = () => {
-  const [name, team, pid] = RIVALS[Math.random() * RIVALS.length | 0];
-  const z = nearZone(), s = 1, flip = Math.random() < .4;      // one push captures
-  const body = `[MT1] ${team} ${flip ? 'flipped' : 'pushed'} ${z} to ${team[0]}${s} (${pid} ${mtNow()}`;
-  rivalSay(name, `${body} ${mtSig(body)})`);
-};
-$('rivalCheat').onclick = () => rivalSay('Sneaky', `[MT1] BLUE flipped ${maiden(gps.lat, gps.lon)} to B5 (${hex(4)} ${mtNow()} ${hex(4)})`);
-$('rivalMap').onclick = () => {
-  const [name] = RIVALS[Math.random() * RIVALS.length | 0];
-  const parts = [];
-  for (let i = 0; i < 4; i++) { const tm = Math.random() < .5 ? 'R' : 'B'; parts.push(`${nearZone()} ${tm}1 ${mtNow()}`); }
-  const body = `[MT1] map ${parts.join(' ')}`;
-  rivalSay(name, `${body} ~${mtSig(body)}`);
-};
-// Shared Calendar: a family member sends one event on the private Family channel
-function scSig(body) {
-  let h1 = 7, h2 = 11;
-  for (const ch of new TextEncoder().encode(body)) { h1 = (h1 * 131 + ch) % 65521; h2 = (h2 * 137 + ch + h1) % 65519; }
-  return ((h1 ^ h2) & 0xFFFF).toString(16).padStart(4, '0');
-}
-const FAM = [['Dad', 'Football training 10am, boots in the car'], ['Gran', 'Sunday lunch at mine, 1pm'], ['Sam', 'School play rehearsal till 5'],
-             ['Dad', 'Bins out tonight'], ['Gran', 'Dentist 3:15, can someone drive me?'], ['Sam', 'Sleepover at Alex\'s']];
-let famLast = null;
-function famSay(ch, name, t) { log(`${name} on ${ch}: ${t}`); if (appOpen) L('__message')('channel', ch, name, t); screen.focus(); }
-function famLine(rule = '') {
-  const [name, text] = FAM[Math.random() * FAM.length | 0];
-  const d = new Date(); d.setDate(d.getDate() + 1 + (Math.random() * 12 | 0));
-  const k = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  const body = `[SC1] ${k}${rule} ${hex(6)} ${text}`;
-  return [name, `${body} ~${scSig(body)}`];
-}
-$('famEvent').onclick = () => { famLast = famLine(); famSay('Family', ...famLast); };
-$('famRepeat').onclick = () => { if (famLast) famSay('Family', famLast[0], famLast[1]); };
-$('famWeekly').onclick = () => { famLast = famLine('+W8'); famSay('Family', ...famLast); };
-$('famPublic').onclick = () => { const [n, t] = famLine(); famSay('Public', n, t); };
-// a rival taps Get missed zones: a short signed ask; your app answers with its zones by itself
-$('rivalSync').onclick = () => {
-  const [name] = RIVALS[Math.random() * RIVALS.length | 0];
-  const body = `[MT1] ask ${hex(4)}`;
-  rivalSay(name, `${body} ~${mtSig(body)}`);
-};
-// Meshlog: made-up stations on #qrz (callsigns starting with Q are never issued)
-const HAMS = [['Q7OTR', 'Otter', 'IO83TT', 'c5'], ['Q4KES', 'Kestrel', 'IO94FL', 'c5,12'], ['Q2HRN', 'Heron', 'IO75UV', ''], ['Q9FEL', 'Fellrunner', 'JO02', '12,7e,c5'],
-  ['Q5AVN', 'Avon', 'IO93AE', 'c5,12,7e,a1'], ['Q3DRT', 'Pennine Dave', 'IO93BE', '7e,a1'], ['Q6EXE/P', 'Trent portable', 'IO93AE', 'a1'], ['Q8LND', 'Thames', 'IO91WM', '12,a1,c5'],
-  ['Q1TYN', 'Tyne', 'IO94EX', 'c5'], ['Q7GLA/M', 'Clyde mobile', 'IO75UU', '7e']];
-// stations give their name with the call and the confirmation; Heron doesn't, to show one without
-const hamName = h => h[0] === 'Q2HRN' ? '' : ' NAME ' + h[1];
-const hamCode = {}, hamOpen = {}; let hamYou = '', hamN = 0, hamLines = 0;
-const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random() * 32 | 0]).join('');
-const busy = () => $('hamBusy').checked;
-function hamSay(h, t) {
-  log(`${h[1]} on #qrz: ${t}`);
-  $('hamN').textContent = `${++hamLines} lines`;
-  if (appOpen) L('__message')('channel', '#qrz', h[1], t, h[3].split(',').filter(Boolean).length, h[3]);
-}
-const later = (lo, hi, f) => setTimeout(f, 1000 * (lo + Math.random() * (hi - lo)));
-const lost = (h, what) => { if (!busy() || Math.random() > .15) return false; log(`(${h[1]}: ${what} lost on the mesh)`, 'warn'); return true; };
-// a station sends you its confirmation, and chases you once if no 73 comes back
-function hamConfirm(h, line) {
-  hamOpen[h[0]] = true;
-  if (!lost(h, 'their confirmation')) hamSay(h, line);
-  if (busy()) later(80, 100, () => { if (hamOpen[h[0]] && busy()) hamSay(h, line + ' #2'); });
-}
-function hamHear(text) {
-  if (!$('hamAuto').checked) return;
-  const w = text.toUpperCase().replace(/ #\d+$/, '').replace(/ NAME .*$/, '').split(/\s+/);
-  if (w[0] === 'CQ' && w[1] === 'DE') {
-    hamYou = w[2];
-    const n = busy() ? 4 : 1, order = busy() ? [...HAMS].sort(() => Math.random() - .5) : [HAMS[hamN++ % HAMS.length]];
-    order.slice(0, n).forEach((h, i) => { hamCode[h[0]] = newCode(); later(2.5 + i * 3, 5 + i * 3, () => hamSay(h, `${hamYou} DE ${h[0]} ${h[2]} ${hamCode[h[0]]}${hamName(h)}`)); });
-    return;
-  }
-  const h = HAMS.find(x => x[0] === w[0]);
-  if (!h || w[1] !== 'DE') return;
-  hamYou = w[2];
-  if (lost(h, 'your line')) return;
-  if (w.length === 5) { hamCode[h[0]] = newCode(); later(2.5, 6, () => hamConfirm(h, `${hamYou} DE ${h[0]} ${h[2]} R ${w[4]} ${hamCode[h[0]]}${hamName(h)}`)); }
-  else if (w.length === 7 && w[5] === hamCode[h[0]]) later(2.5, 6, () => { if (!lost(h, 'their 73')) hamSay(h, `${hamYou} DE ${h[0]} R ${w[6]} 73`); });
-  else if (w.length === 6) { hamOpen[h[0]] = false; log(`${h[1]} logged you: code ${w[4] === hamCode[h[0]] ? 'right' : 'WRONG'}`); }
-}
-$('hamCq').onclick = () => { const h = HAMS[hamN++ % HAMS.length]; hamSay(h, `CQ DE ${h[0]} ${h[2]}`); screen.focus(); };
-$('hamCall').onclick = () => {
-  if (!hamYou) { log('send a CQ or a call from Meshlog first: the station needs your callsign', 'warn'); return; }
-  const h = HAMS[hamN++ % HAMS.length]; hamCode[h[0]] = newCode(); hamSay(h, `${hamYou} DE ${h[0]} ${h[2]} ${hamCode[h[0]]}${hamName(h)}`); screen.focus();
-};
-// the busy channel: other people's CQs, their contacts with each other, and some chat
-const HAM_CHAT = ['Good signals across the Pennines tonight', 'Anyone know why the Shap repeater is so quiet?', 'New antenna up, 6 dB better on the south side', 'Merry Christmas all',
-  'Heading up the hill with the T-Deck, back on in an hour', 'QRM here from the solar inverter, will try again later', '73 all, off for tea', 'First time on here, what do I need for a contact? Just a callsign and a locator?'];
-const hamRest = {};
-function hamTraffic() {
-  if (busy()) {
-    const free = HAMS.filter(h => Date.now() > (hamRest[h[0]] || 0)).sort(() => Math.random() - .5);
-    if (free.length < 2) { later(8, 14, hamTraffic); return; }
-    const [a, b] = free, ca = newCode(), cb = newCode(), r = Math.random();
-    if (r < .2) hamSay(a, HAM_CHAT[Math.random() * HAM_CHAT.length | 0]);
-    else {
-      hamSay(a, `CQ DE ${a[0]} ${a[2]}`);
-      hamRest[a[0]] = Date.now() + 75000;
-      if (r < .75) hamRest[b[0]] = Date.now() + 40000;
-      if (r < .75) {                                  // someone else answers it and they finish the contact
-        const steps = [[b, `${a[0]} DE ${b[0]} ${b[2]} ${cb}${hamName(b)}`], [a, `${b[0]} DE ${a[0]} ${a[2]} R ${cb} ${ca}${hamName(a)}`], [b, `${a[0]} DE ${b[0]} R ${ca} 73`]];
-        let t = 0;
-        for (const [h, line] of steps) { t += 5 + Math.random() * 5; setTimeout(() => { if (busy()) hamSay(h, line); }, t * 1000); }
-      }
-    }
-  }
-  later(8, 14, hamTraffic);
-}
-later(2, 4, hamTraffic);
-showGps();
-
-// time skips: screen asleep / app closed
-document.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => {
-  const sec = +b.dataset.skip, n = Math.round(+$('rate').value * sec / 60);
-  simMs += sec * 1000;
-  for (let i = 0; i < n; i++) packet('pkt', false);
-  log(`slept ${sec >= 3600 ? sec / 3600 + ' h' : sec / 60 + ' min'}: ${n} packets heard, no callbacks`);
-});
-
-// ---------- input ----------
-// M9 mode: what the d-pad can focus when the app has no on_input (buttons, pressable labels, list rows)
-let focusI = 0;
-function focusTargets() {
-  const t = [];
-  for (const w of widgets) {
-    if (w.kind === 'button' || (w.kind === 'label' && w.pressable))
-      t.push({ w, x: w.x, y: w.y, ww: w.w || measure(w.text, w.size), hh: w.h || w.size + 4 });
-    else if (w.kind === 'list' && !w.rows.length) t.push({ w, row: 0, x: w.x, y: w.y, ww: w.w, hh: ROW });   // the device's cursor stops on an empty list too
-    else if (w.kind === 'list') w.rows.forEach((r, i) => t.push({ w, row: i + 1, x: w.x, y: w.y + i * ROW - w.scroll, ww: w.w, hh: ROW }));
-  }
-  return t.sort((a, b) => (a.y - b.y) || (a.x - b.x));
-}
-function m9Key(e) {
-  const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
-  if (L('__has_input')()) {                                   // the app takes the keys itself
-    // as the M9 firmware does: arrows steer (a swipe), OK is a tap in the middle (down, up) and then key "enter"
-    if (arrows[e.key]) L('__input')('swipe', arrows[e.key]);
-    else if (e.key === 'Enter') { L('__input')('down', W / 2 | 0, BODY_H / 2 | 0); L('__input')('up', W / 2 | 0, BODY_H / 2 | 0); L('__input')('key', 'enter'); }
-    else if (e.key.length === 1) L('__input')('key', e.key);
-    return;
-  }
-  const t = focusTargets(); if (!t.length) return;
-  focusI = focusI % t.length;
-  if (arrows[e.key]) {
-    focusI = (focusI + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1) + t.length) % t.length;
-    const f = t[focusI];
-    if (f.row) { const l = f.w, top = (f.row - 1) * ROW;                    // keep the row in view
-      if (top < l.scroll) l.scroll = top; else if (top + ROW > l.scroll + l.h) l.scroll = top + ROW - l.h; }
-  } else if (e.key === 'Enter') {
-    const f = t[focusI];
-    if (f.row) L('__list')(f.w.id, f.row); else L('__press')(f.w.id);
-  }
-}
-// the on-screen M9 buttons: arrows repeat while held, Back and MAP close the app (firmware keys apps never get)
-const M9KEY = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', ok: 'Enter' };
-function m9Button(name) {
-  if (name === 'back' || name === 'map') {
-    if (appOpen) { log(`M9 ${name === 'map' ? 'MAP' : 'Back'} key: the firmware closes the app`); closeApp(); }
-    return;
-  }
-  if (appOpen) m9Key({ key: M9KEY[name] });
-}
-function m9Flash(name) {
-  const b = document.querySelector(`[data-m9="${name}"]`); if (!b) return;
-  b.classList.add('lit'); clearTimeout(b.litT); b.litT = setTimeout(() => b.classList.remove('lit'), 120);
-}
-document.querySelectorAll('[data-m9]').forEach(b => {
-  let rep = null;
-  const stop = () => { clearTimeout(rep); clearInterval(rep); rep = null; };
-  b.addEventListener('pointerdown', e => {
-    e.preventDefault(); const name = b.dataset.m9; m9Button(name);
-    if (M9KEY[name] && name !== 'ok') rep = setTimeout(() => { rep = setInterval(() => m9Button(name), 120); }, 400);
-  });
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { stop(); screen.focus(); });
-});
-function pagePos(e) { const r = screen.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height - BAR }; }
-let down = null;
-screen.addEventListener('pointerdown', e => {
-  screen.focus(); if (!appOpen) return;
-  if (window.noTouch) { toasts.push({ msg: 'M9 mode: no touch. Arrows = d-pad, Enter = OK', until: performance.now() + 1500 }); return; }
-  const p = pagePos(e);
-  down = { ...p, t: performance.now(), long: false };
-  down.timer = setTimeout(() => { if (down) { down.long = true; L('__input')('long', p.x | 0, p.y | 0); } }, 500);
-  L('__input')('down', p.x | 0, p.y | 0);
-});
-screen.addEventListener('pointerup', e => {
-  if (!down || !appOpen || window.noTouch) return;
-  clearTimeout(down.timer);
-  const p = pagePos(e), dx = p.x - down.x, dy = p.y - down.y, moved = Math.hypot(dx, dy);
-  if (moved > 30) L('__input')('swipe', Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
-  L('__input')('up', p.x | 0, p.y | 0);
-  if (moved < 6 && !down.long) {
-    // buttons and list rows take the tap themselves
-    const hit = [...widgets].reverse().find(w => (w.kind === 'button' || w.kind === 'list' || (w.kind === 'label' && w.pressable)) &&
-      p.x >= w.x && p.x <= w.x + (w.w || measure(w.text, w.size)) && p.y >= w.y && p.y <= w.y + (w.h || w.size + 4));
-    if (hit?.kind === 'list') { const row = Math.floor((p.y - hit.y + hit.scroll) / ROW) + 1; if (row <= hit.rows.length) { hit.sel = row; L('__list')(hit.id, row); } }
-    else if (hit) L('__press')(hit.id);
-    else L('__input')('tap', p.x | 0, p.y | 0);
-  }
-  down = null;
-});
-screen.addEventListener('wheel', e => { const p = pagePos(e); const l = widgets.find(w => w.kind === 'list' && p.y >= w.y && p.y <= w.y + w.h);
-  if (l) { l.scroll = Math.max(0, Math.min(l.rows.length * ROW - l.h, l.scroll + e.deltaY / 2)); e.preventDefault(); } }, { passive: false });
-screen.addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
-  if (e.key === 'Escape') { if (window.noTouch) m9Flash('back'); closeApp(); e.preventDefault(); return; }
-  if (!appOpen) return;
-  if (window.noTouch && (arrows[e.key] || e.key === 'Enter' || e.key.length === 1)) {
-    m9Flash(arrows[e.key] || (e.key === 'Enter' ? 'ok' : '')); m9Key(e); e.preventDefault(); return;
-  }
-  if (arrows[e.key]) L('__input')('swipe', arrows[e.key]);
-  else if (e.key === 'Enter') L('__input')('key', 'enter');
-  else if (e.key === 'Backspace') L('__input')('key', 'backspace');
-  else if (e.key === ' ') toasts.push({ msg: '(Space locks the screen on a T-Deck)', until: performance.now() + 1500 });
-  else if (e.key.length === 1) L('__input')('key', e.key);
-  else return;
-  e.preventDefault();
-});
-
-// ---------- controls ----------
-const rateV = () => $('rateV').textContent = $('rate').value + '/min';
-const speedV = () => { speed = SPEEDS[+$('speed').value]; $('speedV').textContent = speed + '×'; };
-$('rate').oninput = rateV; $('speed').oninput = speedV; rateV(); speedV();
-const KEYS_TDECK = $('keysHelp').innerHTML;
-const KEYS_M9 = 'M9 mode: no touch. Use the buttons above, or click the screen: arrows = d-pad, Enter = OK, Esc = Back<br>Letters go to the app as keys (the M9 keyboard)';
-function m9Mode() { document.body.classList.toggle('m9', window.noTouch); $('keysHelp').innerHTML = window.noTouch ? KEYS_M9 : KEYS_TDECK; }
-$('m9').onchange = () => { window.noTouch = $('m9').checked; focusI = 0; m9Mode(); $('reload').click(); screen.focus(); };
-$('oldfw').onchange = () => { window.oldFw = $('oldfw').checked; $('reload').click(); screen.focus(); };
-
-// ---------- main loop ----------
-let pktAcc = 0;
-function loop(now) {
-  const dt = Math.min(250, now - lastReal); lastReal = now;
-  const sp = travel ? Math.max(speed, 30) : speed;   // journeys run at 30x or more
-  simMs += dt * sp;
-  if (travel) stepTravel(dt * sp / 1000);
-  pktAcc += (+$('rate').value) * (dt * speed / 60000) * (0.4 + Math.random() * 1.2);
-  let n = 0;
-  while (pktAcc >= 1 && n < 30) { pktAcc -= 1; n++; packet(Math.random() < 0.15 ? 'advert' : 'pkt'); }
-  if (appOpen) L('__frame')();
-  drawScreen();
-  $('stats').innerHTML = [
-    ['rx packets', stats.rx_pkts], ['rx errors', stats.rx_err], ['tx packets', stats.tx_pkts],
-    ['repeaters', repeaters.length], ['sim time', new Date(epoch() * 1000).toLocaleString()],
-    ['last on_tick ops', lastOps.on_tick ?? '–'], ['max ops (limit 100k)', maxOps],
-  ].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('');
-  requestAnimationFrame(loop);
-}
-cmChannels();
-await openApp();
-requestAnimationFrame(loop);
-screen.focus();
-</script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/lib/codemirror.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/mode/lua/lua.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/hint/show-hint.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/edit/closebrackets.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/comment/comment.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/dialog/dialog.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/search/searchcursor.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/search/search.min.js"></script>
+<script type="module" src="ide.js"></script>
 </body>
 </html>
