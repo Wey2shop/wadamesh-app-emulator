@@ -101,10 +101,13 @@ function fillApps() {
   for (const d of demos) add(d.group, d.id, d.name);
   sel.value = id;
 }
+let picks = 0;                                     // a newer choice wins if an older one is still downloading
 async function pick(app, opts = {}) {
+  const turn = ++picks;
   if (!isMine(app) && !demos.some(d => d.id === app)) app = demos[0].id;
   save(); emu.closeApp(false, true); emu.stopSim();
   try { await load(app); } catch (e) { emu.log(`could not open ${app}: ${e.message}`, 'err'); fillApps(); return; }
+  if (turn !== picks) return;
   id = app; put('last', app); fillApps(); show(tab === 'help' ? 'app' : tab);
   $('del').disabled = !isMine(app); $('revert').disabled = isMine(app);
   const url = new URL(location.href); url.searchParams.set('app', app); history.replaceState(null, '', url);
