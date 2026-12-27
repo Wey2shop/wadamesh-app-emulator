@@ -19,9 +19,9 @@
 -- so they take two letters and come back exactly.
 --
 -- Keys: just type, OK/Enter sends, Backspace deletes. Up/Down pick a message, OK opens it. With no touch
--- screen: right is the menu. Touch: tap a message to open it, tap the box for the typing window.
--- Permissions: "Read channel messages" is never asked for: turn it on in Settings > App
--- permissions > Enigma. "Post to channels as me" is asked on the first Send. The app hears the
+-- screen: right is the menu. Touch: tap a message to open it, tap the box and type (no real keys: a typing window).
+-- Permissions: the firmware never asks about "Read channel messages": turn it on in Settings > App
+-- permissions > Enigma. The app says so when you pick a channel, and in the chat until it hears a line. "Post to channels as me" is asked on the first Send. The app hears the
 -- channel only while it's OPEN; for a line that came while it was closed: Menu > Paste a message.
 -- Kept on this device: chat.txt.
 
@@ -31,6 +31,7 @@ local fs = wada.fs
 local C = ui.colors
 local caps = sys.caps()
 local TOUCH = caps.touch ~= false
+local KEYS = caps.keyboard or not TOUCH    -- real keys: you type straight into the box
 local floor, min, max = math.floor, math.min, math.max
 
 -- Touch without app.on_tap (firmware beta_112 and older): build the tap from "down" and "up", fire it
@@ -237,8 +238,9 @@ local outbox, out_next_ms, out_denied_said = {}, 0, -1e9       -- { line, m = it
 local heard, send_state = false, "untried"
 local widget_key
 local pending_ok, ok_ms = false, -1e9
+local focus = false                       -- you tapped the message box: it shows a cursor
 local draft, limit = "", 100              -- what you're typing, and how many enciphered letters fit
-local draw_chat, open_chat, open_item, open_menu, open_chan, open_help, open_setup, open_guide, sync_input
+local draw_chat, open_chat, open_item, open_menu, open_chan, open_help, open_setup, open_guide, open_read, sync_input
 
 local function clean(s, n)
   s = tostring(s or ""):gsub("[%c]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
@@ -417,7 +419,7 @@ end
 function app.on_message(m)
   if not m or m.kind ~= "channel" or type(m.text) ~= "string" then return end
   if not chan or m.channel ~= chan then return end
-  if not heard then heard = true; store.set("heard", "y") end
+  if not heard then heard, dirty = true, true; store.set("heard", "y") end
   local p = parse_line(m.text)
   if not p or seen[p.id] then return end                    -- chat, a bad line, a repeat, or our own
   local from = clean(m.sender, 20)
@@ -525,8 +527,13 @@ local function layout_msg(e)                                -- one line as recei
   end
   return 32 + #e.lines * (e.size == 14 and 17 or 15) + 4
 end
+local BAR_H, bar = 17, 0                                    -- the "turn on reading" line, and its height now
+local function bar_height()                                 -- gone once a line is heard; makes way for a very long message
+  if heard or not chan or not (mesh and mesh.send) then return 0 end
+  return (not chat[bot] or layout_msg(chat[bot]) + 8 + BAR_H <= H - HEAD_H - FOOT_H) and BAR_H or 0
+end
 local function rows_shown()                                 -- the first message that still fits above `bot`
-  local space, first = H - HEAD_H - FOOT_H - 4, bot
+  local space, first = H - HEAD_H - FOOT_H - 4 - bar_height(), bot
   for i = bot, 1, -1 do
     space = space - layout_msg(chat[i]) - 4
     if space < 0 and i < bot then break end
@@ -539,16 +546,16 @@ local function empty_text()
   if not (mesh and mesh.send) then return { "Can't run here", "This firmware can't let apps hear or send." } end
   if not chan then return { "Welcome to Enigma", "A cipher machine for your private channel.",
     (TOUCH and "Tap here" or "Press OK") .. " to pick the channel.", "Then Menu > Machine setup: same key word for all." } end
-  return { "Listening on " .. chan, "Nothing yet. Just start typing.", heard and "" or "Hearing nothing? Turn on Read channel messages:",
-    heard and "" or "Settings > App permissions > Enigma." }
+  return { "Listening on " .. chan, "Nothing yet. Just start typing." }
 end
 
 local function draw_foot()                                  -- the box you type in
   cv:rect(0, H - FOOT_H, W, FOOT_H, PANEL)
   local x, y, w = 4, H - FOOT_H + 3, TOUCH and W - 62 or W - 8
   cv:rect(x, y, w, 22, OTHER, true, 6)
-  cv:rect(x, y, w, 22, 0x46515F, false, 6)
+  cv:rect(x, y, w, 22, focus and CYAN or 0x46515F, false, 6)
   if draft == "" then
+    if focus then cv:rect(x + 8, y + 4, 2, 14, CYAN); return end
     local s = TOUCH and "Type a message" or sel and "OK: open   Right: menu" or "Type a message   Right: menu"
     cv:text(x + 8, y + 3, fit(s, w - 16, 12), GREY, 12)
   else
@@ -574,7 +581,7 @@ draw_chat = function()
       while sel < rows_shown() and bot > 1 do bot = bot - 1 end
     end
     top_vis = rows_shown()
-    local y = H - FOOT_H - 2
+    local y = H - FOOT_H - 2 - bar_height()
     for i = bot, top_vis, -1 do
       local e = chat[i]
       local h, x, w = layout_msg(e), e.me and 26 or 6, W - 32
@@ -600,6 +607,11 @@ draw_chat = function()
   local sw = ui.text_w(s, 12)
   cv:text(8, 3, fit((chan or "no channel") .. "  " .. code, W - 74 - sw, 14), WHITE, 14)
   cv:text(W - 58 - sw, 5, s, GOLD, 12)
+  bar = bar_height()
+  if bar > 0 then
+    cv:rect(0, H - FOOT_H - bar, W, bar, LISTBG)
+    cv:text(8, H - FOOT_H - bar + 1, fit("Can't hear anyone yet? " .. (TOUCH and "Turn on reading >" or "Menu > Turn on reading"), W - 16, 12), GOLD, 12)
+  end
   draw_foot()
   draw_btns()
 end
@@ -610,7 +622,8 @@ local function typed(s)                                     -- true if all of it
   elseif r == false then toast("Full: one mesh message holds " .. limit .. " letters") end
   return r
 end
-local function type_box()                                   -- the firmware's typing window
+local function type_box()                                   -- ready to type; without real keys, the firmware's window
+  if KEYS then focus, sel, bot, dirty = true, nil, #chat, true; return end
   ui.input("Message", draft, function(s)
     if not s then return end
     draft = ""
@@ -635,6 +648,7 @@ open_chat = function(keep)                                  -- keep: stay at the
   limit = room()
   new_screen("chat")
   if not keep then bot, sel = #chat, nil end
+  focus = false
   dirty = true
   button("Menu", W - 50, 2, 46, 20, function() open_menu() end)
   if TOUCH then button("Send", W - 54, H - FOOT_H + 3, 50, 22, send) end
@@ -737,6 +751,7 @@ open_menu = function()
   new_screen("menu")
   heading("Menu", chan and ("Group channel: " .. chan) or "No group channel yet")
   make_list()
+  if chan and not heard then list:add("Turn on reading >", function() open_read(open_menu) end) end
   list:add("Channel: " .. (chan or "(pick one)"), function() open_chan() end)
   list:add("Machine setup: " .. code, function() open_setup() end)
   list:add("Help", function() open_help() end)
@@ -772,7 +787,7 @@ open_chan = function(back)
   for _, c in ipairs(cs) do
     list:add((c == chan and "* " or "") .. c, function()
       if c ~= chan then outbox_stop(); chan = c; store.set("chan", "c:" .. c) end
-      back(); toast("Group channel: " .. c)
+      if heard then back(); toast("Group channel: " .. c) else open_read(back) end
     end)
   end
   if chan then
@@ -782,6 +797,19 @@ open_chan = function(back)
     end)
   end
   list:add("< Back", function() back() end)
+  sync_input()
+end
+
+open_read = function(back)                                  -- the one permission the firmware never asks about
+  new_screen("read")
+  heading("One switch to turn on", "So Enigma can hear " .. (chan or "your group"))
+  local y, bottom = 46, list_top(1)
+  for i, s in ipairs({ "Your device won't ask about this one:", "1. Close Enigma and open Settings", "2. App permissions > Enigma",
+    "3. Turn on Read channel messages", "Then open Enigma again. Already on? Carry on." }) do
+    y = wrap(s, 10, y, W - 20, 12, i > 1 and i < 5 and WHITE or GREY, bottom) + 3
+  end
+  make_list(1)
+  list:add("OK, carry on", function() back() end)
   sync_input()
 end
 
@@ -882,7 +910,7 @@ local function pick(d)                                      -- the next message 
   if not sel then sel = d < 0 and bot or nil
   else sel = max(1, sel + d); if sel > #chat then sel = nil end end
   if not sel then bot = #chat end
-  dirty = true
+  focus, dirty = false, true
 end
 local function handle_input(ev)
   if tap_input(ev, view) or view ~= "chat" then return end
@@ -920,6 +948,7 @@ function app.on_tap(ev)
   end
   if view == "chat" then
     if ev.y > H - FOOT_H then type_box(); return end
+    if ev.y > H - FOOT_H - bar then open_read(function() open_chat(true) end); return end
     if ev.y < HEAD_H then bot, sel, dirty = #chat, nil, true; return end
     if #chat == 0 then if not chan then open_chan(open_chat) end return end
     for i = bot, top_vis, -1 do
