@@ -247,7 +247,8 @@ local function finish(title, text, result)
     G.draw()
     cv:rect(20, H - 32, W - 40, 26, PANEL, true, 6)
     cv:rect(20, H - 32, W - 40, 26, GOLD, false, 6)
-    middle(title .. (TOUCH and ". Tap to go on" or ". OK: go on"), H - 28, WHITE, 14)
+    local t = title .. (TOUCH and ". Tap to go on" or ". OK: go on")
+    middle(ui.text_w(t, 14) <= W - 48 and t or title, H - 28, WHITE, 14)
   end }
 end
 local function open_help(back) show{ title = "How to play", text = G.help, rows = { { "< Back", back } } } end
@@ -278,19 +279,27 @@ open_title = function()
   local go = G.on and play or start
   show{ title = G.name, menu = open_menu, keys = { ok = go, up = function() level(-1) end, down = function() level(1) end },
     draw = function()
-      middle(G.name, 40, G.color or CYAN, 24)
-      middle(best_text(), 76, WHITE, 14)
+      local function at(y) return H < 170 and HEAD + (y - HEAD) * 3 // 4 or y end      -- closer together on a very short page
+      middle(G.name, at(40), G.color or CYAN, 24)
+      middle(best_text(), at(76), WHITE, 14)
       if TOUCH then
         button(G.on and "Go on" or "Play", W // 2 - 60, 104, 120, 34, go)
         if G.levels and not G.on then button("Level: " .. level_name(), W // 2 - 60, 148, 120, 28, function() level(1) end) end
       else
-        middle(G.on and "OK: go on" or "OK: play", 108, GREEN, 16)
-        if G.levels and not G.on then middle("Up, Down: level " .. level_name(), 138, GREY, 14) end
+        middle(G.on and "OK: go on" or "OK: play", at(108), GREEN, 16)
+        if G.levels and not G.on then middle("Up, Down: level " .. level_name(), at(138), GREY, 14) end
       end
-      if G.levels and G.on then middle("Level: " .. level_name(), 148, GREY, 14) end
+      if G.levels and G.on then middle("Level: " .. level_name(), H < 170 and at(138) or 148, GREY, 14) end
     end }
 end
 
+-- The biggest square size for a board: `side` pixels kept free beside it, or `low` below it on an upright page (then true).
+local function best_size(cols, rows, side, low)
+  local a = min((H - HEAD - 4) // rows, (W - 4 - side) // cols)
+  local b = min((H - HEAD - 4 - low) // rows, (W - 2) // cols)
+  if b > a then return b, true end
+  return a, false
+end
 -- A board of squares with a cursor: arrows move it, OK or a tap calls press(column, row).
 local function board(cols, rows, size, x, y, pick)
   local b = { cols = cols, rows = rows, size = size, x = x, y = y, cx = (cols + 1) // 2, cy = (rows + 1) // 2, seen = not TOUCH }
@@ -308,8 +317,13 @@ local function board(cols, rows, size, x, y, pick)
     if c then b.cx, b.cy = c, r; pick(c, r) end
   end
   function b.xy(c, r) return b.x + (c - 1) * size, b.y + (r - 1) * size end
+  local wide = {}                                            -- how far in each letter sits, measured once
   function b.letter(c, r, text, color, fs)
-    cv:text(b.x + (c - 1) * size + (size - ui.text_w(text, fs)) // 2, b.y + (r - 1) * size + (size - ui.text_h(fs)) // 2, text, color, fs)
+    local t = wide[fs]
+    if not t then t = { down = (size - ui.text_h(fs)) // 2 }; wide[fs] = t end
+    local x = t[text]
+    if not x then x = (size - ui.text_w(text, fs)) // 2; t[text] = x end
+    cv:text(b.x + (c - 1) * size + x, b.y + (r - 1) * size + t.down, text, color, fs)
   end
   function b.cursor(color)
     if not b.seen then return end
@@ -384,11 +398,18 @@ local function look(who, depth, lo, hi)                      -- how good the boa
   return best or 0                                           -- nowhere left to play: a draw
 end
 local job
-local function think(depth, careless) job = { list = moves(), at = 1, depth = depth, careless = careless } end
+local function think(depth, careless)                        -- a long look starts with a short one, to try the best moves first
+  job = { list = moves(), at = 1, depth = depth > 2 and 1 or depth, careless = careless, long = depth > 2 and depth }
+end
 local function think_more()                                  -- one reply to one move per call; gives the move when it's sure
   local j = job
   local i = j.list[j.at]
-  if not i then
+  if not i and j.long then
+    table.sort(j.list, function(a, b) return j[a] > j[b] or (j[a] == j[b] and a < b) end)
+    job = { list = j.list, at = 1, depth = j.long, stop = sys.millis() + 4000 }
+    return
+  end
+  if not i or (j.stop and j.best and sys.millis() > j.stop) then      -- done, or it has thought for long enough
     local pool = {}
     for _, m in ipairs(j.list) do if j[m] == j.best then pool[#pool + 1] = m end end
     job = nil
@@ -399,16 +420,32 @@ local function think_more()                                  -- one reply to one
     j.careless = nil
     j.worst = put(i, 2, 1) and 20000 or nil
     j.replies, j.next = moves(), 1
+    for n, m in ipairs(j.replies) do if m == j.killer then table.remove(j.replies, n); table.insert(j.replies, 1, m); break end end
     put(i, 2, -1)
   end
   local reply = j.replies[j.next]
   if j.worst ~= 20000 and reply then
     put(i, 2, 1)
-    local v = put(reply, 1, 1) and -10000 - j.depth or look(2, j.depth, -99999, 99999)
+    local lo, hi, v = (j.best or -99999) - 1, j.worst or 99999, nil      -- skip what can't matter
+    if put(reply, 1, 1) then v = -10000 - j.depth
+    elseif j.depth < 3 then v = look(2, j.depth, lo, hi)
+    else                                                     -- looking further: one more move per call, so no call is long
+      local d = j.deep or { list = moves(), at = 1 }
+      j.deep = d
+      local m = d.list[d.at]
+      if m then
+        local x = put(m, 2, 1) and 10000 + j.depth or -look(1, j.depth - 1, -hi, -max(lo, d.best or lo))
+        put(m, 2, -1)
+        d.best, d.at = max(d.best or x, x), d.at + 1
+      end
+      if d.at > #d.list or d.best >= hi then v, j.deep = d.best or 0, nil end
+    end
     put(reply, 1, -1)
     put(i, 2, -1)
-    j.worst = j.worst and min(j.worst, v) or v
-    j.next = j.next + 1
+    if v then
+      if not j.worst or v < j.worst then j.worst, j.killer = v, reply end      -- the best answer so far is tried first next time
+      j.next = j.next + 1
+    end
   end
   if j.worst == 20000 or j.next > #j.replies or (j.best and j.worst and j.worst < j.best) then      -- done with this move
     local v = j.worst or 0

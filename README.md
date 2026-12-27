@@ -118,21 +118,23 @@ end
 
 | Game | About it |
 |---|---|
-| [Sudoku](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_sudoku) | Three levels, a clock, clashes in red, and your game kept while closed |
-| [Word search](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_wordsearch) | Six themes; words are hidden afresh each time |
+| [Sudoku](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_sudoku) 🏆 | Four levels, small notes, hints, clashes in red, and your game kept while closed |
+| [Word search](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_wordsearch) 🏆 | Twelve themes, six to unlock; words are hidden afresh each time |
 | [Paddle ball, like Pong](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_pong) | Against the device, first to 7 |
 | [Brick breaker, like Breakout](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_bricks) | Waves of bricks, some needing two hits |
 | [Alien waves, like Space Invaders](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_aliens) | Many moving things at once |
-| [Minesweeper](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_mines) | The first square is always safe |
+| [Minesweeper](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_mines) 🏆 | The first square is always safe, and a shield saves you from one mine a game |
 | [2048](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_2048) | Slide and join tiles; kept while closed |
 | [Fifteen](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_fifteen) | Slide the tiles into order; kept while closed |
-| [Four in a row](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_four) | The device thinks ahead a little on each tick |
+| [Four in a row](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_four) 🏆 | Four opponents, undos, and discs to unlock; the device thinks ahead a little on each tick |
 | [Noughts and crosses](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_noughts) | On Hard the device never loses |
 | [Pairs](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_pairs) | Matching cards with drawn pictures |
 | [Word guess, like Hangman](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=game_words) | Uses the keyboard; easy to put your own words in |
 | [Snake](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=demo_snake) | The shortest one to read |
 
-Except Snake, each has a **game kit** (title page, levels, pause, best scores) with the game itself below **YOUR GAME**, so you can swap in your own. They're original code; other games' names belong to their owners.
+The four marked 🏆 have **goals**: ranks from 1 to 20, twelve badges each, things to unlock (an Expert level, board colours, themes and discs), and the next goal always on show. They use a **goal kit**: fill in `G.badges`, `G.unlocks` and `G.par` for your own game.
+
+Except Snake, each of the others has a **game kit** (title page, levels, pause, best scores) with the game itself below **YOUR GAME**, so you can swap in your own. They're original code; other games' names belong to their owners.
 
 ## Demos and complete apps
 

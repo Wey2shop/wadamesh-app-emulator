@@ -247,7 +247,8 @@ local function finish(title, text, result)
     G.draw()
     cv:rect(20, H - 32, W - 40, 26, PANEL, true, 6)
     cv:rect(20, H - 32, W - 40, 26, GOLD, false, 6)
-    middle(title .. (TOUCH and ". Tap to go on" or ". OK: go on"), H - 28, WHITE, 14)
+    local t = title .. (TOUCH and ". Tap to go on" or ". OK: go on")
+    middle(ui.text_w(t, 14) <= W - 48 and t or title, H - 28, WHITE, 14)
   end }
 end
 local function open_help(back) show{ title = "How to play", text = G.help, rows = { { "< Back", back } } } end
@@ -278,19 +279,27 @@ open_title = function()
   local go = G.on and play or start
   show{ title = G.name, menu = open_menu, keys = { ok = go, up = function() level(-1) end, down = function() level(1) end },
     draw = function()
-      middle(G.name, 40, G.color or CYAN, 24)
-      middle(best_text(), 76, WHITE, 14)
+      local function at(y) return H < 170 and HEAD + (y - HEAD) * 3 // 4 or y end      -- closer together on a very short page
+      middle(G.name, at(40), G.color or CYAN, 24)
+      middle(best_text(), at(76), WHITE, 14)
       if TOUCH then
         button(G.on and "Go on" or "Play", W // 2 - 60, 104, 120, 34, go)
         if G.levels and not G.on then button("Level: " .. level_name(), W // 2 - 60, 148, 120, 28, function() level(1) end) end
       else
-        middle(G.on and "OK: go on" or "OK: play", 108, GREEN, 16)
-        if G.levels and not G.on then middle("Up, Down: level " .. level_name(), 138, GREY, 14) end
+        middle(G.on and "OK: go on" or "OK: play", at(108), GREEN, 16)
+        if G.levels and not G.on then middle("Up, Down: level " .. level_name(), at(138), GREY, 14) end
       end
-      if G.levels and G.on then middle("Level: " .. level_name(), 148, GREY, 14) end
+      if G.levels and G.on then middle("Level: " .. level_name(), H < 170 and at(138) or 148, GREY, 14) end
     end }
 end
 
+-- The biggest square size for a board: `side` pixels kept free beside it, or `low` below it on an upright page (then true).
+local function best_size(cols, rows, side, low)
+  local a = min((H - HEAD - 4) // rows, (W - 4 - side) // cols)
+  local b = min((H - HEAD - 4 - low) // rows, (W - 2) // cols)
+  if b > a then return b, true end
+  return a, false
+end
 -- A board of squares with a cursor: arrows move it, OK or a tap calls press(column, row).
 local function board(cols, rows, size, x, y, pick)
   local b = { cols = cols, rows = rows, size = size, x = x, y = y, cx = (cols + 1) // 2, cy = (rows + 1) // 2, seen = not TOUCH }
@@ -308,8 +317,13 @@ local function board(cols, rows, size, x, y, pick)
     if c then b.cx, b.cy = c, r; pick(c, r) end
   end
   function b.xy(c, r) return b.x + (c - 1) * size, b.y + (r - 1) * size end
+  local wide = {}                                            -- how far in each letter sits, measured once
   function b.letter(c, r, text, color, fs)
-    cv:text(b.x + (c - 1) * size + (size - ui.text_w(text, fs)) // 2, b.y + (r - 1) * size + (size - ui.text_h(fs)) // 2, text, color, fs)
+    local t = wide[fs]
+    if not t then t = { down = (size - ui.text_h(fs)) // 2 }; wide[fs] = t end
+    local x = t[text]
+    if not x then x = (size - ui.text_w(text, fs)) // 2; t[text] = x end
+    cv:text(b.x + (c - 1) * size + x, b.y + (r - 1) * size + t.down, text, color, fs)
   end
   function b.cursor(color)
     if not b.seen then return end
