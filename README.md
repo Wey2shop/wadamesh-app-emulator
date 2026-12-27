@@ -136,6 +136,22 @@ The four marked 🏆 have **goals**: ranks from 1 to 20, twelve badges each, thi
 
 Except Snake, each of the others has a **game kit** (title page, levels, pause, best scores) with the game itself below **YOUR GAME**, so you can swap in your own. They're original code; other games' names belong to their owners.
 
+### 3D games
+
+| Game | About it |
+|---|---|
+| [Dot Chase 3D](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=g3d_dots) | Eat the dots, dodge the ghosts; you steer by the 2D map |
+| [Maze 3D](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=g3d_maze) | Find the keys, then the gate |
+| [Crypt 3D](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=g3d_crypt) | Explore, fight and find the stairs |
+| [Road Race 3D](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=g3d_race) | Overtake, dodge and boost |
+| [Star Patrol 3D](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=g3d_stars) | Shoot through waves, then a boss |
+| [Block Drop 3D](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=g3d_blocks) | Falling blocks: fill a row to clear it |
+| [Lucky Reels 3D](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=g3d_slots) | Three reels with nudges; pretend coins only |
+| [Penny Pusher 3D](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=g3d_penny) | Push coins and prizes off the shelf; pretend coins only |
+| [Smack a Node 3D](https://wey2shop.github.io/wadamesh-app-emulator/emulator/?app=g3d_smack) | Hit the nodes as they pop up, but leave the green ones |
+
+Each has four levels, ranks, badges and unlocks. They were made for the T-Deck's speed (about 10 frames a second) and an app's 256 KB of memory, and tried on a real T-Deck.
+
 ## Demos and complete apps
 
 | App | What it shows |
