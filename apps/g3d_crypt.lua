@@ -730,8 +730,15 @@ local function over_view()                                   -- what lies on top
   end
 end
 local ball                                                   -- the maze games set this, to make sense of the trackball
-local function frame(update, draw_view, too_much)
+-- Building a game and painting its first picture can be too much work for one go. So a game with a lot to build has a G.draw that
+-- only says G.wait = 2: the first tick then paints nothing, the next one first(), what stands beside the view, and then it runs.
+local function frame(update, draw_view, too_much, first)
   return function(now)
+    if (G.wait or 0) > 0 then
+      G.wait, last_ms, dirty = G.wait - 1, now, false
+      if G.wait == 0 and first then first() end
+      return
+    end
     local dt = near((now - last_ms) / 1000, 0, 0.25)
     last_ms = now
     local p = page
@@ -1392,7 +1399,7 @@ local function view()
   show_marks(my_mark(list))
   over_view()
 end
-function G.draw() panel(); view() end
+function G.draw() G.wait = 2 end
 function G.title() return "Crypt 3D: floor " .. floor_no .. " of " .. floors end
 local function lose() finish("You fell", "On floor " .. floor_no .. ", with " .. gold .. " gold.") end
 local function monsters()                                    -- everything that has noticed you takes a turn
@@ -1511,7 +1518,7 @@ local function update(dt)
 end
 G.use = drink
 G.pause = function() return { "Drink a potion (" .. S.help .. ")", function() drink(); play() end } end
-G.tick = frame(update, view, fewer_rays)
+G.tick = frame(update, view, fewer_rays, panel)
 G.keys = { left = wish(-1), right = wish(1), down = wish(2), up = step, ok = fight }
 G.tap = touch_view
 end
